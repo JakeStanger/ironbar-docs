@@ -5,7 +5,8 @@ import { getCollection } from 'astro:content';
 const { version } = Astro.locals;
 
 const versions = await getCollection('schema')
-  .then(data => data.map(v => v.id));
+  .then(data => data.map(v => v.id))
+  .then(versions => versions.toSorted((a, b) => (a === 'master' ? -1 : b === 'master' ? 1 : b.localeCompare(a, undefined, { numeric: true, sensitivity: 'base' }))));
 ---
 
 <style>

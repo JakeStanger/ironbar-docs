@@ -1,11 +1,11 @@
 ---
 import AnchorHeading from '@astrojs/starlight/components/AnchorHeading.astro';
 import { Badge } from '@astrojs/starlight/components';
-import Markdown from '@astropub/md/Markdown';
+import Markdown from 'astro-md-2/Markdown';
 import ConfigBlock from "@components/ConfigBlock.astro";
 import { resolveReference, type Definition, type Type, type ResolvedReference, type Schema } from '../schema.ts';
-import { processMarkdown } from "../markdown.ts";
-import { getDisplayType, getDisplayDefault } from "../utils.ts";
+import { processRustDocMarkdown } from "../markdown.ts";
+import { getDisplayType, getDisplayValue, merge } from "../utils.ts";
 import type { HeaderDepth } from "../utils.ts";
 import type { Property } from "../schema.ts";
 
@@ -16,6 +16,8 @@ interface Props {
   index?: number;
   parentHeader?: string;
   required: boolean;
+  profileSupported: boolean;
+  isDictVariant?: boolean;
   property: Property | Definition;
   schema: Schema;
 }
@@ -27,6 +29,7 @@ const {
   index,
   parentHeader,
   required,
+  profileSupported,
 } = Astro.props as Props;
 
 let { property, schema } = Astro.props;
@@ -45,16 +48,19 @@ if(property.anyOf?.length == 2 && property.anyOf[1].type === "null") {
 function getReference(property: Property): ResolvedReference | undefined {
   if (property.$ref) return resolveReference(schema, property.$ref);
   if (property.items?.$ref) return resolveReference(schema, property.items.$ref);
+  if (property.additionalProperties?.$ref) return resolveReference(schema, property.additionalProperties.$ref);
 }
 
 const reference = getReference(property as Property);
 const definition = reference?.definition;
 
-const displayDefault = getDisplayDefault(property.default);
+const displayDefault = getDisplayValue(property.default, property.format);
 
 let propertySet = property.properties ?? definition?.properties;
 let properties = Object.keys(propertySet ?? {});
 
+// most enums use a string property with a const value as their discriminator
+// this attempts to discover which property is used
 const enumKey = properties.find(propName => {
   const childProperty = propertySet[propName];
   const required = property.required?.includes(propName);
@@ -62,9 +68,6 @@ const enumKey = properties.find(propName => {
 });
 
 const displayType = getDisplayType(schema, reference?.typeName ?? "" as Type, property);
-const displayName = !enumKey ? ([namePrefix, name || displayType].filter(p => p).join('.')) : propertySet[enumKey].const;
-
-const headerId = [parentHeader, name, index].filter(p => p).join('-');
 
 properties = properties.filter(p => p !== enumKey);
 
@@ -72,27 +75,51 @@ properties = properties.filter(p => p !== enumKey);
 // then find the only property is the enum key,
 // in which case we need to look up the reference properties.
 if(enumKey && !properties.length) {
-  propertySet = definition?.properties;
-  properties = Object.keys(propertySet ?? {});
+  propertySet = {...definition?.properties, ...property.properties};
+  properties = Object.keys(propertySet ?? {}).filter(p => p !== enumKey);
 }
 
 const isComplexEnum = !!(property?.anyOf ?? definition?.anyOf ?? definition?.oneOf);
 const isEnumVariant = index != undefined;
-const isObject = !!properties?.length;
+const isObject = !!properties?.length && property.type !== "array";
+const isSimpleObject = isObject && properties.length <= 2;
 const isArray = (property.type === "array");
+const isDict = property.additionalProperties;
 
-// `ModuleConfig` is the top-level enum for all modules.
-// This will attempt to expand every module's documentation into the page,
-// causing infinite recursion due to the `CustomModule`.
-const isModuleConfig = reference?.typeName === "ModuleConfig";
 
-const markdown = processMarkdown(property.description ?? definition?.description, depth);
+function getDisplayName() {
+  if (enumKey) {
+    return `{ ${enumKey} = "${propertySet[enumKey].const}" }`;
+  }
+
+  if (isSimpleObject && isEnumVariant && !Astro.props.isDictVariant) {
+    return "{ " + Object.keys(property.properties ?? {}).join(', ') + " }";
+  }
+
+  return ([namePrefix, name || displayType].filter(p => p).join('.'));
+}
+
+const displayName = getDisplayName();
+
+if(isDict && isComplexEnum) {
+  for(const prop of definition?.oneOf) {
+    const innerProp = prop.properties[prop.required[0]];
+
+    merge(prop, innerProp);
+  }
+}
+
+const headerId = [parentHeader, displayName].filter(p => p !== undefined).join('-');
+
+const markdown = processRustDocMarkdown(property.description ?? definition?.description, depth);
 
 const hasLeftBadges = isEnumVariant;
-const hasRightBadges = required || isComplexEnum;
+const hasRightBadges = required || isComplexEnum || profileSupported;
+
+const IGNORED_TYPES = ['BarConfig', 'ModuleConfig', 'WidgetConfig'];
 
 // avoid infinite recursion - nothing should be this deep
-const MAX_DEPTH = 6;
+const MAX_DEPTH = 10;
 
 ---
 
@@ -110,6 +137,7 @@ const MAX_DEPTH = 6;
       <span style={{paddingLeft: '6px'}}>
         {required && <Badge text="Required" variant="danger" />}
         {isComplexEnum && <Badge text="Enum" />}
+        {profileSupported && <Badge text="Profile" variant="success" />}
       </span>
     )}
   </AnchorHeading>
@@ -133,36 +161,44 @@ const MAX_DEPTH = 6;
 
   {markdown.example && (
     <>
-      <AnchorHeading level={depth} id=`${displayName}-example`>Example</AnchorHeading>
+      <AnchorHeading level={Math.min(depth+1, 6) as HeaderDepth} id=`${displayName}-example`>Example</AnchorHeading>
+      <p>{markdown.exampleText}</p>
       <ConfigBlock corn={markdown.example} />
     </>
   )}
 
-  {isComplexEnum && !isModuleConfig && (property.anyOf ?? definition?.anyOf ?? definition?.oneOf)?.map(((prop, i) => (
-    <Astro.self
-      depth={depth+1 as HeaderDepth}
-      index={i}
-      property={prop}
-      schema={schema}
-      parentHeader={headerId}
-      required={false}
-    />
-  )))}
-
-  {isObject && (
+  {isObject && !IGNORED_TYPES.includes(reference?.typeName) && (
     <details>
       <summary>Object keys</summary>
       {properties.map(propName => (
         <Astro.self
-          depth={depth+1 as HeaderDepth}
+          depth={Math.min(depth+1, 6) as HeaderDepth}
           name={propName}
-          namePrefix={displayName}
+          namePrefix={!isEnumVariant ? displayName : undefined}
           property={propertySet[propName]}
           schema={schema}
           parentHeader={headerId}
           required={property.required?.includes(propName)}
+          profileSupported={false}
         />
       ))}
     </details>
+  )}
+
+  {isComplexEnum && !IGNORED_TYPES.includes(reference?.typeName) && (
+    <div style={{paddingLeft: "20px", borderLeft: "2px solid var(--sl-color-gray-5)"}}>
+      {(property.anyOf ?? definition?.anyOf ?? definition?.oneOf)?.map(((prop, i) => (
+        <Astro.self
+          depth={Math.min(depth+1, 6) as HeaderDepth}
+          index={i}
+          property={prop}
+          schema={schema}
+          parentHeader={headerId}
+          required={false}
+          profileSupported={false}
+          isDictVariant={isDict}
+        />
+      )))}
+    </div>
   )}
 </>}

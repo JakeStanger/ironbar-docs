@@ -31,6 +31,19 @@ query RepoFiles($owner: String!, $name: String!, $object: String!) {
                           id
                           text
                         }
+                        ... on Tree {
+                          entries {
+                            name
+                            path
+                            object {
+                              ... on Blob {
+                                isTruncated
+                                id
+                                text
+                              }
+                            }
+                          }
+                        }
                       }
                     }
                   }

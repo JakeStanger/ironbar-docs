@@ -4,10 +4,8 @@ import starlight from "@astrojs/starlight";
 import starlightChangelogs, {
   makeChangelogsSidebarLinks,
 } from "starlight-changelogs";
-// import starlightLinksValidator from "starlight-links-validator";
-import markdownIntegration from "@astropub/md";
+import markdownIntegration from "astro-md-2";
 import remarkDirective from "remark-directive";
-import astroStarlightRemarkAsides from "astro-starlight-remark-asides";
 import fs from "node:fs";
 
 import cloudflare from "@astrojs/cloudflare";
@@ -34,8 +32,6 @@ export default defineConfig({
     markdownIntegration(),
     starlight({
       plugins: [
-        // starlightLinksValidator(),
-        // starlightVersions({ versions: [{ slug: "0.19.0" }] }),
         starlightChangelogs(),
       ],
       routeMiddleware: "./src/routeMiddleware.ts",
@@ -82,11 +78,14 @@ export default defineConfig({
   ],
 
   markdown: {
-    remarkPlugins: [remarkDirective, astroStarlightRemarkAsides],
+    remarkPlugins: [remarkDirective],
     shikiConfig: {
       langs: [corn],
     },
   },
 
-  adapter: cloudflare({ imageService: "compile" }),
+  adapter: cloudflare({
+    imageService: "compile",
+    prerenderEnvironment: "node",
+  }),
 });

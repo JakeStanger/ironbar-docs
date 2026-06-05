@@ -1,7 +1,19 @@
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
-import { aliases, type Definition, definitions, type Schema, type Type } from "./schema.ts";
+import {
+  aliases,
+  type Definition,
+  definitions,
+  type Property,
+  type Schema,
+  type Type,
+} from "./schema.ts";
 import type { APIContext } from "astro";
-import { capitalise, getModuleProperties } from "./utils.ts";
+import {
+  capitalise,
+  getIpcCommands,
+  getModuleProperties,
+  type IpcCommand,
+} from "./utils.ts";
 import { getCollection, getEntry } from "astro:content";
 
 import type {
@@ -10,50 +22,134 @@ import type {
   SidebarLink,
   // @ts-ignore
 } from "@astrojs/starlight/utils/routing/types.ts";
+// @ts-ignore
+import type { TocItem } from "@astrojs/starlight/utils/generateToC.ts";
+import type { HeaderMap } from "./markdown.ts";
 
 type Tree = { [key: string | symbol]: Tree };
 const titleKey = Symbol("title");
 
-async function addTocItems(context: APIContext, version: string, pageId: string) {
+function addBaseItems(headerMap: HeaderMap, depth = 2): TocItem[] {
+  return Object.entries(headerMap).map(([key, value]) => ({
+    text: key,
+    slug: key.toLowerCase().replaceAll(' ', '-'),
+    children: addBaseItems(value.children, depth+1),
+  }));
+}
+
+async function addTocItems(
+  context: APIContext,
+  version: string,
+  pageId: string,
+) {
   const items = context.locals.starlightRoute.toc?.items;
+  const headerMap = (
+    context.locals.starlightRoute.entry.data as Record<string, any>
+  ).headerMap as HeaderMap;
   if (!items) return;
 
-  const parts = pageId.split("/");
+  const body = context.locals.starlightRoute.entry.body;
+  if(!body) return;
+  body.matchAll(/<PropertiesDisplay .* typeName="([\w-.]+)" .* heading="([\w-.]+)" \/>/g).forEach(match => {
+    console.log(match[1], match[2]);
+    // TODO: We need to get the schema in here somehow
+  })
 
-  let typeName = (capitalise(parts[parts.length - 1]) + "Module") as Type;
+  // hydrating headers into proper anchor elements
+  // causes us to lose their ToC items
+  // so we need to re-add them.
+  items.push(...addBaseItems(headerMap));
+
+  const parts = pageId.split("/");
+  const pageName = parts[parts.length - 1];
+
+  const isIpc = pageName === "ipc";
+  const isWidget = pageId.includes("custom/widgets");
+
+  const typeSuffix = isWidget ? "Widget" : "Module";
+
+  let typeName = (capitalise(pageName) + typeSuffix) as Type;
 
   if (typeName in aliases) {
     typeName = aliases[typeName as keyof typeof aliases] as Type;
   }
 
-  const schema: Schema = await getEntry(
-    "schema",
-    version,
-  )?.then((res) => res.data.schema);
+  let schemaName = "config";
+  if (isIpc) schemaName = "ipc";
 
-  const structDef = (definitions(schema)[typeName] ?? {
-    properties: [],
-  }) as Definition;
+  const schema: Schema = await getEntry("schema", version)?.then(
+    (res) => res.data[schemaName],
+  );
 
-  const properties = getModuleProperties(schema, structDef);
+  if (!schema) {
+    context.logger?.error(
+      `failed to fetch schema ${schemaName} for ${version} version`,
+    );
+    return;
+  }
 
-  const configuration = items.find((i) => i.slug === "configuration");
+  let structDef = definitions(schema)[typeName];
+  if (!structDef && isIpc) {
+    const properties = schema.oneOf?.reduce(
+      (map, prop) => {
+        const key = (prop as Definition).properties.command.const?.toString();
+        if (!key) return map;
+        map[key] = prop;
+        return map;
+      },
+      {} as Record<string, Property>,
+    );
+
+    structDef = { type: "ipc", properties } as Definition;
+  } else if (!structDef) {
+    structDef = { properties: {} } as Definition;
+  }
+
+  const properties = isIpc
+    ? getIpcCommands(schema, structDef)
+    : getModuleProperties(schema, structDef);
+
+  const configuration = items.find(
+    (i) => i.slug === "configuration" || i.slug === "commands",
+  );
   if (!configuration) return;
 
-  configuration.children.push(
-    ...properties.map((property) => ({
-      text: property,
-      depth: 2,
-      children: [],
-      slug: property,
-    })),
+  configuration.children.unshift(
+    ...properties.map((property) => {
+      const text = isIpc ? (property as IpcCommand).name : (property as string);
+
+      const children = [];
+      if (isIpc) {
+        children.push(
+          ...(property as IpcCommand).subcommands.map(
+            (sc) =>
+              ({
+                text: sc,
+                depth: 3,
+                children: [],
+                slug: `${text}-${sc}`,
+              }) as TocItem,
+          ),
+        );
+      }
+
+      return {
+        text,
+        depth: 2,
+        children,
+        slug: text,
+      };
+    }),
   );
 }
 
 async function addSidebar(context: APIContext, version: string) {
   let docs;
   try {
-    docs = await getCollection("docs", (doc => doc.data.version === version));
+    docs = await getCollection(
+      "docs",
+      (doc) => (doc.data as Record<string, any>).version === version,
+    );
   } catch {
     console.error("docs catalog not initialized");
     return;
@@ -61,12 +157,12 @@ async function addSidebar(context: APIContext, version: string) {
 
   const tree: Tree = {};
   docs
-    .filter(doc => doc.data.title !== "Home")
+    .filter((doc) => doc.data.title !== "Home")
     .map((doc) => ({ id: doc.id, title: doc.data.title }))
     .forEach(({ id, title }) =>
       id
         .split("/")
-        .filter(p => p !== version)
+        .filter((p) => p !== version)
         .reduce(
           (obj, key, i, arr) =>
             (obj[key] =
@@ -105,7 +201,7 @@ function addSidebarItem(
     const href =
       "/" +
       [version !== "master" && version, ...path, name]
-        .filter(p => p)
+        .filter((p) => p)
         .join("/")
         .toLowerCase()
         .replace(/index$/, "");
@@ -133,6 +229,17 @@ function addSidebarItem(
       ]);
     }
 
+    entry.entries.sort(
+      (a: SidebarLink | SidebarGroup, b: SidebarLink | SidebarGroup) => {
+        if (a.type === "group" && b.type === "group")
+          return a.label.localeCompare(b.label);
+        if (a.type === "link" && b.type === "link")
+          return a.label.localeCompare(b.label);
+
+        return a.type == "link" ? -1 : 1;
+      },
+    );
+
     sidebar.push(entry);
   }
 }
@@ -147,17 +254,19 @@ export const onRequest = defineRouteMiddleware(async (context) => {
   const isPrevVersion = /^v\d/.test(maybeVersion);
   const version = isPrevVersion ? maybeVersion : "master";
 
-  if (parts[0] === "modules" || parts[1] === "modules") {
-    await addTocItems(context, version, pageId);
-  }
+  await addTocItems(context, version, pageId);
 
   await addSidebar(context, version);
 
+  if (isPrevVersion) {
+    route.editUrl = undefined;
+  }
+
   if (route.editUrl) {
     route.editUrl.pathname = route.editUrl.pathname
-      .replace(".astro/collections/", "")
+      .replace("node_modules/.cache/collections/", "")
       .slice(0, -1);
   }
 
-  context.locals.version = version;
+  (context.locals as Record<string, any>).version = version;
 });

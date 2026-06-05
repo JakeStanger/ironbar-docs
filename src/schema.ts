@@ -1,3 +1,8 @@
+export type SchemaData = {
+  config: Schema;
+  ipc?: Schema;
+};
+
 export type Schema = Definition &
   (
     NewSchema | OldSchema
@@ -33,12 +38,16 @@ export interface Definition {
 
 export interface Property {
   $ref?: string;
+  additionalProperties?: { $ref: string };
   description?: string;
   type?: string | string[];
+  format?: string;
   default?: JsonValue;
   anyOf?: Property[];
+  oneOf?: Property[];
   items?: { $ref: string };
   const?: JsonValue;
+  properties?: Record<string, Property>;
 }
 
 export interface ResolvedReference {
@@ -50,6 +59,7 @@ export const aliases: Record<string, Type> = {
   SysinfoModule: "SysInfoModule",
   "Sys-InfoModule": "SysInfoModule",
   "Network-ManagerModule": "NetworkManagerModule",
+  "Network-managerModule": "NetworkManagerModule",
 };
 
 export const baseOverrides: Partial<Definition> = {

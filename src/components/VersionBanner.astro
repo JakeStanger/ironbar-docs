@@ -5,7 +5,7 @@ const { version } = Astro.locals;
 const versions = await getCollection('schema')
   .then(data => data.map(v => v.id));
 
-const stableVersion = versions[1];
+const stableVersion = versions.at(-1);
 
 const isGitVersion = version === "master";
 const isPrevVersion = !isGitVersion && version !== stableVersion;

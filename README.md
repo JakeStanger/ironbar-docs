@@ -8,3 +8,6 @@ Documentation is pulled from the `docs` folder in the main repo, hydrated and fe
 
 Currently, the Corn language highlighting is checked into the repo.
 Future versions will pull this in externally.
+
+The `GITHUB_TOKEN` environment variable must be set. 
+This does not require any special permissions.

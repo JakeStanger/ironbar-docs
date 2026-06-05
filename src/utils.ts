@@ -14,6 +14,12 @@ import {
 export type HeaderDepth = 1 | 2 | 3 | 4 | 5 | 6;
 export const MAX_HEADER_DEPTH = 6;
 
+/**
+ * Gets the display string for a property's type.
+ * @param schema
+ * @param typeName
+ * @param property
+ */
 export function getDisplayType(
   schema: Schema,
   typeName: Type,
@@ -23,6 +29,14 @@ export function getDisplayType(
   return Array.from(new Set(type.split(" | "))).join(" | ");
 }
 
+/**
+ * Gets the display string for a property's type.
+ *
+ * Recursively handles arrays and reference lookups.
+ * @param schema
+ * @param typeName
+ * @param property
+ */
 function getDisplayTypePart(
   schema: Schema,
   typeName: Type,
@@ -62,26 +76,38 @@ function getDisplayTypePart(
   }
 
   if ((property as Definition).enum) {
-    return (property as Definition).enum!.map((val) => `'${val}'`).join(" | ");
+    return (property as Definition).enum!.map(quote).join(" | ");
   }
 
-  if (type === "null" && typeName) {
-    return typeName;
-  }
+  // if (type === "null" && typeName) {
+  //   return typeName;
+  // }
 
   if ((property as Property).const) {
-    return (property as Property).const!.toString();
+    return quote((property as Property).const!.toString());
   }
 
   if (typeof type === "string") {
+    if((property as Property).format) return `${type} (${(property as Property).format})`;
     return type;
+  }
+
+  if(property.anyOf || property.oneOf) {
+    return "Enum";
   }
 
   return "";
 }
 
-export function getDisplayDefault(value: JsonValue | undefined) {
-  if (!value || value === "null" || value == null) {
+/**
+ * Gets the display string for a JSON value.
+ * This is predominantly used for the default value of a property.
+ *
+ * @param value The value to format
+ * @param format The format (precise type) according to the JSON schema
+ */
+export function getDisplayValue(value: JsonValue | undefined, format?: string) {
+  if (value === undefined || value === "null" || value == null) {
     return "None";
   }
 
@@ -89,15 +115,32 @@ export function getDisplayDefault(value: JsonValue | undefined) {
     return JSON.stringify(value);
   }
 
-  return value;
+  if (typeof value === "string" && !value.startsWith("'")) {
+    return quote(value);
+  }
+
+  if (typeof value === 'number' && format === "double") {
+    return value.toFixed(1);
+  }
+
+  return value.toString();
 }
 
+/**
+ * Gets a list of top-level properties for a module.
+ * @param schema top-level schema.
+ * @param definition the module definition.
+ * @param includeCommon whether common module properties should be included.
+ */
 export function getModuleProperties(
   schema: Schema,
   definition: Definition,
   includeCommon = false,
 ): string[] {
   return Object.keys(definition.properties).filter((prop) => {
+    // profiles are a special case
+    if (prop === "profiles") return false;
+
     if (includeCommon) return true;
 
     const matchesCommon = commonModuleProperties(schema).includes(prop);
@@ -115,6 +158,43 @@ export function getModuleProperties(
   });
 }
 
+export type IpcCommand = {
+  name: string;
+  subcommands: string[]
+}
+
+/**
+ * Gets a list of top-level IPC commands and each of their subcommand names.
+ * @param schema top-level schema.
+ * @param definition the commands definition.
+ */
+export function getIpcCommands(schema: Schema, definition: Definition): IpcCommand[] {
+  return Object.keys(definition.properties).map(prop => {
+    const property = definition.properties[prop];
+    const children: string[] = [];
+    if (property.$ref) {
+      const ref = resolveReference(schema, property.$ref!);
+      const subcommands: string[] | undefined = ref.definition.oneOf
+        ?.map((p) => p.properties?.subcommand?.const as string);
+
+      if (subcommands) {
+        children.push(...subcommands);
+      }
+    }
+
+    return {
+      name: prop,
+      subcommands: children
+    };
+  });
+}
+
+/**
+ * Recursively merges `obj2` into `obj1`.
+ * Arrays are overwritten.
+ *
+ * @returns the mutated `obj1`
+ * */
 export function merge(
   obj1: Record<string, unknown>,
   obj2: Record<string, unknown>,
@@ -139,4 +219,9 @@ export function merge(
 /** Converts the first letter of a string to capital */
 export function capitalise(string: string): string {
   return string.charAt(0).toUpperCase() + string.slice(1);
+}
+
+/** Wraps a string in single quotes */
+export function quote(string: string): string {
+  return `'${string}'`;
 }

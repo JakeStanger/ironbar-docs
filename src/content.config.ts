@@ -3,8 +3,9 @@ import { docsSchema } from "@astrojs/starlight/schema";
 import { changelogsLoader } from "starlight-changelogs/loader";
 import type { Loader, LoaderContext } from "astro/loaders";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { processMarkdown2 } from "./markdown.ts";
-import { aliases, type Schema, type Type } from "./schema.ts";
+import { writeFile } from 'node:fs/promises';
+import { processPage } from "./markdown.ts";
+import { aliases, type Schema, type SchemaData, type Type } from "./schema.ts";
 import type { DataEntry } from "astro/content/config";
 import type { ContentEntryType } from "astro";
 import { pathToFileURL } from "node:url";
@@ -20,6 +21,12 @@ interface TagsRequest {
   owner: string;
   name: string;
   top: number;
+}
+
+interface ErrorResponse {
+  message: string;
+  documentation_url: string;
+  status: string;
 }
 
 interface GraphQlResponse<T> {
@@ -60,6 +67,15 @@ function isFile(obj: GitHubFile | GitHubDirectory): obj is GitHubFile {
   return !!(obj as GitHubFile).id;
 }
 
+function isErrorResponse(
+  res: ErrorResponse | GraphQlResponse<unknown>,
+): res is ErrorResponse {
+  return (
+    !!(res as ErrorResponse).status &&
+    parseInt((res as ErrorResponse).status) >= 400
+  );
+}
+
 async function getFilesRecursive(
   directory: GitHubDirectory,
   version: string,
@@ -79,15 +95,32 @@ async function getFilesRecursive(
         .replace(".md", "")
         .replaceAll(" ", "-");
 
+      context.logger.info(id);
+
       const title = obj.name.replace(".md", "");
 
       let typeName = `${title}Module` as Type;
       if (typeName in aliases)
         typeName = aliases[typeName as keyof typeof aliases];
 
-      const mdString = processMarkdown2(obj.object.text, title, typeName);
+      const content = await processPage(
+        obj.object.text,
+        title,
+        typeName,
+      );
 
-      const filePath = path.join(".astro", "collections", obj.path + "x");
+      const mdString = content.markdown;
+
+      // if (id === 'modules/battery') {
+      //   process.exit();
+      // }
+
+      const filePath = path.join(
+        "node_modules",
+        ".cache",
+        "collections",
+        obj.path + "x",
+      );
 
       const digest = context.generateDigest({
         id,
@@ -98,12 +131,18 @@ async function getFilesRecursive(
       // cache file in project `cache` folder
       // as mdx requires deferred rendering
       mkdirSync(path.dirname(filePath), { recursive: true });
-      writeFileSync(filePath, mdString);
+      await writeFile(filePath, mdString);
+      // writeFileSync(filePath, mdString);
 
       // `entryTypes` is marked internal
       const entryType: ContentEntryType = (
         context as unknown as { entryTypes: Map<string, ContentEntryType> }
       ).entryTypes.get(".mdx")!;
+
+      if (!entryType)
+        throw new Error(
+          "MDX entry type not found — is @astrojs/mdx installed?",
+        );
 
       const { body, data } = await entryType.getEntryInfo({
         contents: mdString,
@@ -112,6 +151,7 @@ async function getFilesRecursive(
 
       const parsedData = await context.parseData({ id, filePath, data });
       parsedData.version = version;
+      parsedData.headerMap = content.headerMap;
 
       if (version !== "master") {
         parsedData.pagefind = false;
@@ -141,8 +181,6 @@ async function getFilesRecursive(
       // context.watcher?.on('change', onChange);
       // context.watcher?.on('unlink', () => {});
 
-      context.logger.info(id);
-
       context.store.set({
         ...dataEntry,
         digest,
@@ -156,7 +194,7 @@ async function getGraphqlData<TReq, TRes>(
   context: LoaderContext,
   queryFile: string,
   variables: TReq,
-): Promise<TRes> {
+): Promise<TRes | undefined> {
   const ENDPOINT = "https://api.github.com/graphql";
 
   if (!import.meta.env.GITHUB_TOKEN) {
@@ -165,7 +203,7 @@ async function getGraphqlData<TReq, TRes>(
 
   const query = readFileSync(`src/assets/${queryFile}.graphql`, "utf-8");
 
-  const data: GraphQlResponse<TRes> = await fetch(ENDPOINT, {
+  const data = await fetch(ENDPOINT, {
     method: "POST",
     headers: {
       authorization: `Bearer ${import.meta.env.GITHUB_TOKEN}`,
@@ -174,10 +212,21 @@ async function getGraphqlData<TReq, TRes>(
       query,
       variables,
     }),
-  }).then((r) => r.json());
+  }).then(async (r) => {
+    if (r.ok) return (await r.json()) as GraphQlResponse<TRes>;
+    return (await r.json()) as ErrorResponse;
+  });
+
+  if (isErrorResponse(data)) {
+    context.logger.error(data.message);
+    return undefined;
+  }
 
   if (data.errors) {
     for (const error of data.errors) context.logger.error(error.message);
+    throw new Error(
+      `GraphQL request failed: ${data.errors.map((e) => e.message).join(", ")}`,
+    );
   }
 
   return data.data;
@@ -191,7 +240,12 @@ async function getVersions(context: LoaderContext): Promise<string[]> {
     owner: "JakeStanger",
     name: "ironbar",
     top: 5,
-  }).then((r) => r.repository.refs.nodes.map((n) => n.name));
+  }).then((r) => r?.repository.refs.nodes.map((n) => n.name));
+
+  if (!versions) {
+    context.logger.error("failed to fetch versions");
+    return [];
+  }
 
   // latest first
   versions.reverse();
@@ -222,6 +276,8 @@ function ironbarDocsLoader(): Loader {
           object: `${reqVersion}:docs`,
         });
 
+        if (!data) continue;
+
         await getFilesRecursive(data.repository.object, version, context);
       }
     },
@@ -236,17 +292,54 @@ function schemaLoader(): Loader {
 
       context.logger.info(`Got versions: [${versions.join(", ")}]`);
 
-      const schemas = await Promise.all(
-        versions.map((tag) => {
-          const file = tag === "master" ? "schema.json" : `schema-${tag}.json`;
-          const url = `https://f.ironb.ar/${file}`;
+      const schemas: SchemaData[] = await Promise.all(
+        versions.map(async (tag) => {
+          // allow loading from file for easier debugging
+          if (import.meta.env.IRONBAR_SCHEMA_FILE && tag === "master") {
+            const file = readFileSync(
+              import.meta.env.IRONBAR_SCHEMA_FILE,
+              "utf-8",
+            );
 
-          return fetch(url, {
+            const ipcFile = readFileSync(
+              import.meta.env.IRONBAR_SCHEMA_FILE.replace(
+                "schema.json",
+                "schema-ipc.json",
+              ),
+              "utf-8",
+            );
+
+            return {
+              config: JSON.parse(file),
+              ipc: JSON.parse(ipcFile),
+            };
+          }
+
+          const file = tag === "master" ? "schema.json" : `schema-${tag}.json`;
+          const ipcFile =
+            tag === "master" ? "schema-ipc.json" : `schema-ipc-${tag}.json`;
+
+          const url = `https://f.ironb.ar/${file}`;
+          const ipcUrl = `https://f.ironb.ar/${ipcFile}`;
+
+          const config = await fetch(url, {
             headers: { accept: "application/json" },
-          }).then<Schema>((r) => r.json()).catch(err => {
-            context.logger.error(`Failed to load schema for ${tag}: ${err}`);
-            throw err;
-          });
+          })
+            .then<Schema>((r) => r.json())
+            .catch((err) => {
+              context.logger.error(`Failed to load schema for ${tag}: ${err}`);
+              throw err;
+            });
+
+          const ipc = await fetch(ipcUrl, {
+            headers: { accept: "application/json" },
+          })
+            .then<Schema>((r) => r.json())
+            .catch((err) => {
+              context.logger.error(`Failed to load ipc schema for ${tag}: ${err}`);
+            });
+
+          return { config, ipc };
         }),
       );
 
@@ -259,7 +352,7 @@ function schemaLoader(): Loader {
         context.store.set({
           id: version,
           data: {
-            schema,
+            ...schema,
           },
         });
       }
