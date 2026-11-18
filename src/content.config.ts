@@ -99,7 +99,10 @@ async function getFilesRecursive(
 
       const title = obj.name.replace(".md", "");
 
-      let typeName = `${title}Module` as Type;
+      const isWidget = obj.path.includes("custom/widgets");
+      const suffix = isWidget ? "Widget" : "Module";
+
+      let typeName = `${title}${suffix}` as Type;
       if (typeName in aliases)
         typeName = aliases[typeName as keyof typeof aliases];
 
@@ -147,6 +150,7 @@ async function getFilesRecursive(
 
       const parsedData = await context.parseData({ id, filePath, data });
       parsedData.version = version;
+      parsedData.typeName = typeName;
       parsedData.headerMap = content.headerMap;
 
       if (version !== "master") {

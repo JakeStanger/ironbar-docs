@@ -42,18 +42,21 @@ async function addTocItems(
   version: string,
   pageId: string,
 ) {
-  const items = context.locals.starlightRoute.toc?.items;
-  const headerMap = (
-    context.locals.starlightRoute.entry.data as Record<string, any>
-  ).headerMap as HeaderMap;
+  const route = context.locals.starlightRoute;
+
+  const items = route.toc?.items;
   if (!items) return;
 
-  const body = context.locals.starlightRoute.entry.body;
+  const data = route.entry.data  as Record<string, any>;
+  const headerMap = data.headerMap as HeaderMap;
+  const typeName = data.typeName as Type;
+
+  const body = route.entry.body;
   if(!body) return;
-  body.matchAll(/<PropertiesDisplay .* typeName="([\w-.]+)" .* heading="([\w-.]+)" \/>/g).forEach(match => {
-    console.log(match[1], match[2]);
-    // TODO: We need to get the schema in here somehow
-  })
+  // body.matchAll(/<PropertiesDisplay .* typeName="([\w-.]+)" .* heading="([\w-.]+)" \/>/g).forEach(match => {
+  //   console.log(match[1], match[2]);
+  //   // TODO: We need to get the schema in here somehow
+  // })
 
   // hydrating headers into proper anchor elements
   // causes us to lose their ToC items
@@ -64,15 +67,6 @@ async function addTocItems(
   const pageName = parts[parts.length - 1];
 
   const isIpc = pageName === "ipc";
-  const isWidget = pageId.includes("custom/widgets");
-
-  const typeSuffix = isWidget ? "Widget" : "Module";
-
-  let typeName = (capitalise(pageName) + typeSuffix) as Type;
-
-  if (typeName in aliases) {
-    typeName = aliases[typeName as keyof typeof aliases] as Type;
-  }
 
   let schemaName = "config";
   if (isIpc) schemaName = "ipc";
