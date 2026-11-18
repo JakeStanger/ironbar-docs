@@ -70,7 +70,7 @@ const versions = await getCollection('schema')
 <div>
     <label>
       <span class="sr-only">Select version</span>
-        <select id="version-select" value={version} autocomplete="off">
+        <select class="version-select" value={version} autocomplete="off">
           {versions.map(v => <option>{v}</option>)}
         </select>
       <Icon name="down-caret" class="icon caret-icon" />
@@ -78,14 +78,7 @@ const versions = await getCollection('schema')
 </div>
 
 <script is:inline define:vars={{currentVersion: version}}>
-  function setupVersionSelect() {
-    const versionSelect = document.querySelector('#version-select');
-
-    if(!versionSelect) {
-      console.error('failed to locate version select dropdown');
-      return;
-    }
-
+  function setupVersionSelect(versionSelect) {
     versionSelect.value = currentVersion;
 
     versionSelect.addEventListener('change', (event) => {
@@ -103,5 +96,7 @@ const versions = await getCollection('schema')
     });
   }
 
-  setupVersionSelect();
+  // header rendered twice (desktop/mobile) so need to process both
+  const versionSelect = document.querySelectorAll('.version-select');
+  versionSelect.forEach(setupVersionSelect);
 </script>
