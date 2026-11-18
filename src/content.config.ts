@@ -103,11 +103,7 @@ async function getFilesRecursive(
       if (typeName in aliases)
         typeName = aliases[typeName as keyof typeof aliases];
 
-      const content = await processPage(
-        obj.object.text,
-        title,
-        typeName,
-      );
+      const content = await processPage(obj.object.text, title, typeName);
 
       const mdString = content.markdown;
 
@@ -181,11 +177,16 @@ async function getFilesRecursive(
       // context.watcher?.on('change', onChange);
       // context.watcher?.on('unlink', () => {});
 
-      context.store.set({
+      const updated = context.store.set({
         ...dataEntry,
         digest,
         deferredRender: true,
       });
+
+      // ensure the module is re-imported when the digest matches,
+      // as `store.set` skips this when it does.
+      // this avoids `UnknownContentCollectionError`.
+      if (!updated) context.store.addModuleImport(filePath);
     } else await getFilesRecursive(obj.object, version, context);
   }
 }
