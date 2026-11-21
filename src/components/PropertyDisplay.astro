@@ -5,7 +5,7 @@ import Markdown from 'astro-md-2/Markdown';
 import ConfigBlock from "@components/ConfigBlock.astro";
 import { resolveReference, type Definition, type Type, type ResolvedReference, type Schema } from '../schema.ts';
 import { processRustDocMarkdown } from "../markdown.ts";
-import { getDisplayType, getDisplayValue, merge } from "../utils.ts";
+import { getDisplayType, getDisplayValue, joinIds, merge, slugify } from "../utils.ts";
 import type { HeaderDepth } from "../utils.ts";
 import type { Property } from "../schema.ts";
 
@@ -109,7 +109,23 @@ if(isDict && isComplexEnum) {
   }
 }
 
-const headerId = [parentHeader, displayName].filter(p => p !== undefined).join('-');
+/**
+ * Gets the ID for this heading, relative to its parent.
+ *
+ * The full ID is built from the parent's ID, so it is unique by construction.
+ * This is deterministic so that the route middleware can generate matching ToC slugs,
+ * which is why a de-duplicating slugger is not used here.
+ */
+function getLocalId(): string {
+  // named properties use their key, so `parent-child`
+  if (name) return slugify(name);
+  // enum variants with a discriminator use its value, eg `{ type = "foo" }` -> `foo`
+  if (enumKey) return slugify(String(propertySet[enumKey].const));
+
+  return slugify(displayName) || `variant-${(index ?? 0) + 1}`;
+}
+
+const headerId = joinIds(parentHeader, getLocalId());
 
 const markdown = processRustDocMarkdown(property.description ?? definition?.description, depth);
 
@@ -161,7 +177,7 @@ const MAX_DEPTH = 10;
 
   {markdown.example && (
     <>
-      <AnchorHeading level={Math.min(depth+1, 6) as HeaderDepth} id=`${displayName}-example`>Example</AnchorHeading>
+      <AnchorHeading level={Math.min(depth+1, 6) as HeaderDepth} id={joinIds(headerId, "example")}>Example</AnchorHeading>
       <p>{markdown.exampleText}</p>
       <ConfigBlock corn={markdown.example} />
     </>

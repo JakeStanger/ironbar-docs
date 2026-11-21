@@ -10,6 +10,7 @@ import {
   type JsonValue,
   resolveReference,
 } from "./schema.ts";
+import { slug } from "github-slugger";
 
 export type HeaderDepth = 1 | 2 | 3 | 4 | 5 | 6;
 export const MAX_HEADER_DEPTH = 6;
@@ -141,6 +142,7 @@ export function getModuleProperties(
     // profiles are a special case
     if (prop === "profiles") return false;
 
+    // FIXME: Need to show `on_click_*` for tray
     if (includeCommon) return true;
 
     const matchesCommon = commonModuleProperties(schema).includes(prop);
@@ -224,4 +226,20 @@ export function capitalise(string: string): string {
 /** Wraps a string in single quotes */
 export function quote(string: string): string {
   return `'${string}'`;
+}
+
+/**
+ * Converts text into a URL-safe heading ID,
+ * using the same algorithm as GitHub.
+ *
+ * This is stateless, so does not de-duplicate.
+ * Use a `GithubSlugger` instance where that is required.
+ */
+export function slugify(text: string): string {
+  return slug(text);
+}
+
+/** Joins (already slugified) heading ID parts into a single ID. */
+export function joinIds(...parts: (string | undefined)[]): string {
+  return parts.filter((p) => p).join("-");
 }

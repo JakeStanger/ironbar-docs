@@ -13,6 +13,8 @@ import {
   getIpcCommands,
   getModuleProperties,
   type IpcCommand,
+  joinIds,
+  slugify,
 } from "./utils.ts";
 import { getCollection, getEntry } from "astro:content";
 
@@ -29,11 +31,12 @@ import type { HeaderMap } from "./markdown.ts";
 type Tree = { [key: string | symbol]: Tree };
 const titleKey = Symbol("title");
 
-function addBaseItems(headerMap: HeaderMap, depth = 2): TocItem[] {
-  return Object.entries(headerMap).map(([key, value]) => ({
-    text: key,
-    slug: key.toLowerCase().replaceAll(' ', '-'),
-    children: addBaseItems(value.children, depth+1),
+function addBaseItems(headerMap: HeaderMap): TocItem[] {
+  return headerMap.map((node) => ({
+    text: node.text,
+    slug: node.slug,
+    depth: node.depth,
+    children: addBaseItems(node.children),
   }));
 }
 
@@ -62,6 +65,10 @@ async function addTocItems(
   // causes us to lose their ToC items
   // so we need to re-add them.
   items.push(...addBaseItems(headerMap));
+
+  // older versions use the legacy table format,
+  // so there are no generated property headings to link to.
+  if (!body.includes("<PropertiesDisplay")) return;
 
   const parts = pageId.split("/");
   const pageName = parts[parts.length - 1];
@@ -111,6 +118,8 @@ async function addTocItems(
   configuration.children.unshift(
     ...properties.map((property) => {
       const text = isIpc ? (property as IpcCommand).name : (property as string);
+      // must match the IDs generated in `PropertyDisplay`
+      const slug = slugify(text);
 
       const children = [];
       if (isIpc) {
@@ -119,9 +128,9 @@ async function addTocItems(
             (sc) =>
               ({
                 text: sc,
-                depth: 3,
+                depth: configuration.depth + 2,
                 children: [],
-                slug: `${text}-${sc}`,
+                slug: joinIds(slug, slugify(sc)),
               }) as TocItem,
           ),
         );
@@ -129,9 +138,9 @@ async function addTocItems(
 
       return {
         text,
-        depth: 2,
+        depth: configuration.depth + 1,
         children,
-        slug: text,
+        slug,
       };
     }),
   );

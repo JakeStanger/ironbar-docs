@@ -13,9 +13,14 @@ interface Props {
   overrides?: Partial<Definition>;
   includeCommon: false;
   schema: keyof SchemaData;
+  /**
+   * Prefix for generated heading IDs.
+   * Only set when a page contains multiple blocks, to keep their IDs unique.
+   */
+  idPrefix?: string;
 }
 
-const { depth, typeName, overrides, includeCommon, schema: schemaName } = Astro.props as Props;
+const { depth, typeName, overrides, includeCommon, schema: schemaName, idPrefix } = Astro.props as Props;
 const { version } = Astro.locals as { version: string };
 
 const schema: Schema = await getEntry('schema', version)?.then(res => res.data[schemaName]);
@@ -84,6 +89,7 @@ if (profilesProperty) {
 
         <PropertyDisplay
           depth={depth + 1 as HeaderDepth}
+          parentHeader={idPrefix}
           name={"profiles.<name>.when"}
           profileSupported={false}
           property={stateType}
@@ -97,6 +103,7 @@ if (profilesProperty) {
   {properties.filter(p => p !== "profiles").map((propName) => (
     <PropertyDisplay
       depth={depth + 1 as HeaderDepth}
+      parentHeader={idPrefix}
       name={propName}
       property={structDef.properties[propName]}
       required={!!structDef.required?.includes(propName)}
