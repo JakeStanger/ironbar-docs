@@ -11,32 +11,29 @@
     "generate-types": "wrangler types"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "13.5.5",
-    "@astrojs/starlight": "^0.39.3",
+    "@astrojs/cloudflare": "^14.4.9",
+    "@astrojs/markdown-remark": "^7.3.10",
+    "@astrojs/starlight": "^0.43.1",
     "@cornjs/parser": "0.11.1",
     "@tuzig/toml": "3.0.0-browser",
-    "astro": "6.3.7",
+    "astro": "7.4.7",
     "astro-md-2": "^2.0.0",
+    "github-slugger": "^2.0.0",
     "remark": "^15.0.1",
     "remark-directive": "^4.0.0",
     "remark-mdx": "^3.1.1",
-    "sharp": "^0.34.5",
-    "starlight-changelogs": "^0.5.0",
+    "sharp": "^0.35.5",
+    "starlight-changelogs": "^0.7.2",
     "unist-util-visit": "^5.1.0",
     "vfile": "^6.0.3",
     "yaml": "2.9.0"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.38.0",
+    "@cloudflare/vite-plugin": "^1.70.0",
     "@types/unist": "^3.0.3",
+    "node-addon-api": "^8.9.2",
+    "node-gyp": "^13.1.0",
     "prettier": "^3.8.3",
-    "wrangler": "^4.98.0"
-  },
-  "volta": {
-    "node": "24.16.0",
-    "pnpm": "11.3.0"
-  },
-  "overrides": {
-    "vite": "^7"
+    "wrangler": "^4.165.0"
   }
 }
