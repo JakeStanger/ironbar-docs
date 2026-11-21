@@ -142,7 +142,6 @@ export function getModuleProperties(
     // profiles are a special case
     if (prop === "profiles") return false;
 
-    // FIXME: Need to show `on_click_*` for tray
     if (includeCommon) return true;
 
     const matchesCommon = commonModuleProperties(schema).includes(prop);

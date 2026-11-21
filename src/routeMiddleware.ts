@@ -214,7 +214,7 @@ function addSidebarItem(
       label: tree[titleKey],
       href,
       attrs: {},
-      isCurrent: href === currentPath, // FIXME: Doesn't work in build
+      isCurrent: href === currentPath,
     };
 
     sidebar.push(entry);

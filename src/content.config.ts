@@ -171,20 +171,6 @@ async function getFilesRecursive(
 
       context.watcher?.add(filePath);
 
-      // async function onChange(path: string) {
-      //   const root = fileURLToPath(context.config.root);
-      //   path = relative(root, path);
-      //
-      //   if (!(path.startsWith("cache/") && path.endsWith(".mdx"))) return;
-      //
-      //   console.log('CHANGE', path);
-      // }
-      //
-      // // TODO: Handle file change events
-      // context.watcher?.on('add', onChange);
-      // context.watcher?.on('change', onChange);
-      // context.watcher?.on('unlink', () => {});
-
       const updated = context.store.set({
         ...dataEntry,
         digest,
