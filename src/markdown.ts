@@ -220,9 +220,21 @@ export interface HeaderNode {
 
 export type HeaderMap = HeaderNode[];
 
+/** A `%properties%` block on the page, rendered by `PropertiesDisplay`. */
+export interface PropertyBlock {
+  typeName: string;
+  schema: keyof SchemaData;
+  /** The anchor ID of the heading the block sits under. */
+  heading: string;
+  /** Prefix for the block's generated heading IDs, if any. */
+  idPrefix?: string;
+  includeCommon: boolean;
+}
+
 export type PageMarkdownResult = {
   markdown: string;
   headerMap: HeaderMap;
+  propertyBlocks: PropertyBlock[];
 };
 
 type Heading = Parent & {
@@ -278,6 +290,7 @@ export async function processPage(
   const postHandlers = [addHeader(title), fixupHeadings];
 
   const headerMap: HeaderMap = [];
+  const propertyBlocks: PropertyBlock[] = [];
   // headings are processed in document order,
   // so a page-scoped slugger de-duplicates IDs the same way GitHub does.
   const slugger = new GithubSlugger();
@@ -384,6 +397,15 @@ export async function processPage(
               break;
             }
 
+            const block: PropertyBlock = {
+              typeName: propertiesData.typeName,
+              schema: propertiesData.schema,
+              heading: currHeader,
+              idPrefix: prefixPropertyIds ? currHeader : undefined,
+              includeCommon: propertiesData.typeName === "CommonConfig",
+            };
+            propertyBlocks.push(block);
+
             const propertiesDisplay: JsxElement = {
               type: "mdxJsxFlowElement",
               name: "PropertiesDisplay",
@@ -399,32 +421,32 @@ export async function processPage(
                 {
                   type: "mdxJsxAttribute",
                   name: "typeName",
-                  value: propertiesData.typeName,
+                  value: block.typeName,
                 },
                 {
                   type: "mdxJsxAttribute",
                   name: "schema",
-                  value: propertiesData.schema,
+                  value: block.schema,
                 },
                 {
                   type: "mdxJsxAttribute",
                   name: "includeCommon",
                   value: {
                     type: "mdxJsxAttributeValueExpression",
-                    value: String(propertiesData.typeName === "CommonConfig"),
+                    value: String(block.includeCommon),
                   },
                 },
                 {
                   type: "mdxJsxAttribute",
                   name: "heading",
-                  value: currHeader,
+                  value: block.heading,
                 },
-                ...(prefixPropertyIds
+                ...(block.idPrefix
                   ? [
                       {
                         type: "mdxJsxAttribute",
                         name: "idPrefix",
-                        value: currHeader,
+                        value: block.idPrefix,
                       } as const,
                     ]
                   : []),
@@ -470,6 +492,7 @@ export async function processPage(
   return {
     markdown,
     headerMap,
+    propertyBlocks,
   };
 }
 

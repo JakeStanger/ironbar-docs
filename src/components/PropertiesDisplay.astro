@@ -2,8 +2,8 @@
 import { Aside, Badge } from '@astrojs/starlight/components';
 import PropertyDisplay from "@components/PropertyDisplay.astro";
 import { getModuleProperties, merge } from '../utils.ts';
-import  { baseOverrides, type Definition, definitions,
-  type Property, resolveReference, type Schema, type SchemaData, type Type } from "../schema.ts";
+import  { baseOverrides, type Definition, getStructDefinition,
+  resolveReference, type Schema, type SchemaData, type Type } from "../schema.ts";
 import { getEntry } from "astro:content";
 import type { HeaderDepth } from "../utils.ts";
 
@@ -25,31 +25,7 @@ const { version } = Astro.locals as { version: string };
 
 const schema: Schema = await getEntry('schema', version)?.then(res => res.data[schemaName]);
 
-let structDef = definitions(schema)[typeName];
-
-if(!structDef && typeName === 'root' && schemaName === 'config') {
-  const barProperties = definitions(schema).BarConfig.properties;
-
-  const properties = Object.fromEntries(
-    Object.entries(schema.properties).filter(([key]) => !(key in barProperties) && key !== '__common')
-  );
-
-  structDef = {type: 'config', properties } as Definition;
-} else if(!structDef && typeName === 'root' && schemaName === 'ipc') {
-  const properties = schema.oneOf?.reduce(
-    (map, prop) => {
-      const key = (prop as Definition).properties.command.const?.toString();
-      if (!key) return map;
-      map[key] = prop;
-      return map;
-    },
-    {} as Record<string, Property>,
-  );
-
-  structDef = {type: 'ipc', properties } as Definition;
-} else if (!structDef) {
-  structDef = {properties: {}} as Definition;
-}
+let structDef = getStructDefinition(schema, typeName, schemaName);
 
 // grab properties here as merge messes up the order
 const properties = getModuleProperties(schema, structDef, includeCommon);

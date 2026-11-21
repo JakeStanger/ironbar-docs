@@ -133,8 +133,8 @@ async function getFilesRecursive(
         id,
         filePath,
         body: mdString,
-        typeName,
         headerMap: content.headerMap,
+        propertyBlocks: content.propertyBlocks,
       });
 
       // cache file in project `cache` folder
@@ -159,8 +159,8 @@ async function getFilesRecursive(
 
       const parsedData = await context.parseData({ id, filePath, data });
       parsedData.version = version;
-      parsedData.typeName = typeName;
       parsedData.headerMap = content.headerMap;
+      parsedData.propertyBlocks = content.propertyBlocks;
 
       if (version !== "master") {
         parsedData.pagefind = false;

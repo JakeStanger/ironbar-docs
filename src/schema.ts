@@ -93,6 +93,54 @@ export function resolveReference(
   };
 }
 
+/**
+ * Gets the definition for a type to document.
+ *
+ * The special `root` type resolves to the top-level config options
+ * (excluding bar-level options), or the list of IPC commands.
+ * If the type cannot be found, a definition with no type or properties is returned.
+ *
+ * @param schema top-level schema.
+ * @param typeName the type to look up.
+ * @param schemaName which schema `schema` is.
+ */
+export function getStructDefinition(
+  schema: Schema,
+  typeName: Type,
+  schemaName: keyof SchemaData,
+): Definition {
+  const structDef = definitions(schema)[typeName];
+  if (structDef) return structDef;
+
+  if (typeName === "root" && schemaName === "config") {
+    const barProperties = definitions(schema).BarConfig.properties;
+
+    const properties = Object.fromEntries(
+      Object.entries(schema.properties).filter(
+        ([key]) => !(key in barProperties) && key !== "__common",
+      ),
+    );
+
+    return { type: "config", properties } as Definition;
+  }
+
+  if (typeName === "root" && schemaName === "ipc") {
+    const properties = schema.oneOf?.reduce(
+      (map, prop) => {
+        const key = (prop as Definition).properties.command.const?.toString();
+        if (!key) return map;
+        map[key] = prop;
+        return map;
+      },
+      {} as Record<string, Property>,
+    );
+
+    return { type: "ipc", properties } as Definition;
+  }
+
+  return { properties: {} } as Definition;
+}
+
 function isNewSchema(schema: Schema): schema is Definition & NewSchema {
   return !!(schema as NewSchema).$defs;
 }
