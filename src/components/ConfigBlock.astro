@@ -6,27 +6,16 @@ import TOML, { type JsonMap } from '@tuzig/toml';
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 import { Code } from '@astrojs/starlight/components';
 
-interface Data {
-  json: string,
-  yaml: string,
-  toml: string
-}
-
 const { corn } = Astro.props as { corn: string };
 
-let data: Data;
-try {
-  const result = parse(corn);
-  const parsed = result.ok ? result.value : { ERROR: result.error };
+const result = parse(corn);
+const parsed = result.ok ? result.value : { ERROR: result.error };
 
-  data = {
-    json: JSON.stringify(parsed, null, 2),
-    yaml: YAML.stringify(parsed, null, 2),
-    toml: TOML.stringify(parsed as JsonMap),
-  }
-} catch {
-  data = {} as Data;
-}
+const data = {
+  json: JSON.stringify(parsed, null, 2),
+  yaml: YAML.stringify(parsed, null, 2),
+  toml: TOML.stringify(parsed as JsonMap),
+};
 
 ---
 
