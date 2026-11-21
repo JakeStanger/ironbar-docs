@@ -140,7 +140,7 @@ const MAX_DEPTH = 10;
 ---
 
 {depth < MAX_DEPTH && <>
-  <AnchorHeading level={depth} id={headerId}>
+  <AnchorHeading level={Math.min(depth, 6) as HeaderDepth} id={headerId}>
     {hasLeftBadges && (
       <span style={{paddingRight: '6px'}}>
         {index != undefined && <Badge text={(index+1).toString()} variant="caution" size="small" />}
@@ -188,7 +188,7 @@ const MAX_DEPTH = 10;
       <summary>Object keys</summary>
       {properties.map(propName => (
         <Astro.self
-          depth={Math.min(depth+1, 6) as HeaderDepth}
+          depth={depth + 1 as HeaderDepth}
           name={propName}
           namePrefix={!isEnumVariant ? displayName : undefined}
           property={propertySet[propName]}
@@ -205,7 +205,7 @@ const MAX_DEPTH = 10;
     <div style={{paddingLeft: "20px", borderLeft: "2px solid var(--sl-color-gray-5)"}}>
       {(property.anyOf ?? definition?.anyOf ?? definition?.oneOf)?.map(((prop, i) => (
         <Astro.self
-          depth={Math.min(depth+1, 6) as HeaderDepth}
+          depth={depth + 1 as HeaderDepth}
           index={i}
           property={prop}
           schema={schema}
