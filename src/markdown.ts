@@ -3,11 +3,12 @@ import remarkMdx from "remark-mdx";
 import { type Action, SKIP, visit } from "unist-util-visit";
 import GithubSlugger from "github-slugger";
 import type { Node, Parent, Literal } from "unist";
+import remarkDirective from "remark-directive";
 import { type HeaderDepth, MAX_HEADER_DEPTH } from "./utils.ts";
 import type { SchemaData } from "./schema.ts";
 import type { AstroIntegrationLogger } from "astro";
 
-type ParserMode = "markdown" | "example" | "exampleText" | "styling";
+type ParserMode = "markdown" | "exampleText" | "styling";
 
 interface RustDocMarkdownResult {
   markdown: string;
@@ -16,7 +17,16 @@ interface RustDocMarkdownResult {
   styling: string;
 }
 
-// TODO: replace with remark
+const rustDocProcessor = remark().use(remarkDirective);
+type RustDocRoot = Parameters<typeof rustDocProcessor.stringify>[0];
+
+/**
+ * Splits a rustdoc description into its main markdown,
+ * the `# Example` section and the `# Styling` section.
+ *
+ * Headings in the main markdown are nested under `depth`,
+ * and GitHub alerts are converted into Starlight asides.
+ */
 export function processRustDocMarkdown(
   markdown: string | undefined,
   depth: HeaderDepth,
@@ -30,71 +40,123 @@ export function processRustDocMarkdown(
 
   if (!markdown) return result;
 
-  const lines = fixupAlerts(markdown).split("\n");
+  markdown = markdown
+    .split("\n")
+    .filter((line) => line !== "<br>")
+    .join("\n");
+
+  const tree = rustDocProcessor.parse(markdown);
+
+  const markdownNodes: Node[] = [];
+  const exampleText: string[] = [];
+  const styling: string[] = [];
 
   let mode: ParserMode = "markdown";
 
-  for (let line of lines) {
-    if (line === "<br>") continue;
+  for (const node of tree.children as Node[]) {
+    if (node.type === "heading" && (node as Heading).depth === 1) {
+      const headingText = text(node);
+
+      if (headingText.startsWith("Example")) {
+        mode = "exampleText";
+        continue;
+      }
+
+      if (headingText.startsWith("Styling")) {
+        mode = "styling";
+        continue;
+      }
+    }
 
     switch (mode) {
       case "markdown":
-        if (line.startsWith("# Example")) {
-          mode = "exampleText";
-          continue;
-        }
-
-        if (line.startsWith("# Styling")) {
-          mode = "styling";
-          continue;
-        }
-
-        if (line.startsWith("#")) {
-          const lineParts = line.split(" ");
-          const currentDepth = lineParts[0].length;
-          if (currentDepth + depth > MAX_HEADER_DEPTH) {
-            line = "**" + lineParts.slice(1).join(" ") + "**";
-          } else {
-            for (let i = 0; i < depth; i++) line = "#" + line;
-          }
-        }
-
-        result.markdown += line;
-        result.markdown += "\n";
+        markdownNodes.push(transformRustDocNode(node, depth));
         break;
       case "exampleText":
-        if (line === "```corn") {
-          mode = "example";
-          continue;
-        }
-
-        result.exampleText += line;
-        result.exampleText += "\n";
-
-        break;
-      case "example":
-        if (line === "```corn") continue;
-        if (line === "```") {
+        if (node.type === "code" && (node as Code).lang === "corn") {
+          result.example = (node as Code).value as string;
           mode = "markdown";
-          continue;
+          break;
         }
 
-        result.example += line;
-        result.example += "\n";
+        exampleText.push(source(markdown, node));
         break;
       case "styling": // for now we assume styling to be the last section
-        result.styling += line;
-        result.styling += "\n";
-
+        styling.push(source(markdown, node));
         break;
     }
   }
 
-  result.markdown = result.markdown.trim();
+  result.markdown = rustDocProcessor
+    .stringify({ type: "root", children: markdownNodes } as RustDocRoot)
+    .trim();
+  result.exampleText = exampleText.join("\n\n");
   result.example = result.example.trim();
-  result.styling = result.styling.trim();
+  result.styling = styling.join("\n\n").trim();
 
   return result;
+}
+
+/**
+ * Nests headings under `depth`, falling back to bold text past the max depth,
+ * and converts GitHub alerts into container directives.
+ */
+function transformRustDocNode(node: Node, depth: HeaderDepth): Node {
+  if (node.type === "heading") {
+    const heading = node as Heading;
+
+    if (heading.depth + depth > MAX_HEADER_DEPTH) {
+      return {
+        type: "paragraph",
+        children: [{ type: "strong", children: heading.children }],
+      } as Parent;
+    }
+
+    heading.depth += depth;
+    return heading;
+  }
+
+  if (node.type === "blockquote") {
+    const blockQuote = node as Parent;
+
+    const alertMatch = /^\[!(\w+)]\s*/.exec(text(blockQuote));
+    if (!alertMatch) return blockQuote;
+
+    const { type, title } = ASIDE_MAP[alertMatch[1]] ?? ASIDE_MAP.NOTE;
+
+    replaceText(blockQuote, alertMatch[0], "");
+
+    // the alert marker is often on its own line
+    const children = [...blockQuote.children];
+    if (children[0]?.type === "paragraph" && !text(children[0]).trim()) {
+      children.shift();
+    }
+
+    if (title) {
+      children.unshift({
+        type: "paragraph",
+        data: { directiveLabel: true },
+        children: [{ type: "text", value: title }],
+      } as Parent);
+    }
+
+    return {
+      type: "containerDirective",
+      name: type,
+      attributes: {},
+      children,
+    } as Parent;
+  }
+
+  return node;
+}
+
+/** Gets the original source text for a node. */
+function source(markdown: string, node: Node): string {
+  return markdown.slice(
+    node.position?.start.offset,
+    node.position?.end.offset,
+  );
 }
 
 function header(title: string): string {
@@ -148,46 +210,6 @@ function fixupEncoding(markdown: string): string {
         .join(""),
     );
   }
-
-  return result.join("\n");
-}
-
-function fixupAlerts(markdown: string): string {
-  // map between GH and Starlight alert types
-  const ALERT_MAP = {
-    NOTE: "note",
-    TIP: "tip",
-    IMPORTANT: "note[Important]",
-    WARNING: "caution",
-    CAUTION: "danger",
-  };
-
-  const lines = markdown.split("\n");
-  const result: string[] = [];
-
-  let matching = false;
-  for (const line of lines) {
-    if (line.startsWith("> [!")) {
-      let alertType = line.replace("> [!", "").replace("]", "");
-      alertType = ALERT_MAP[alertType as keyof typeof ALERT_MAP] || "NOTE";
-
-      result.push(":::" + alertType);
-      matching = true;
-    } else if (matching) {
-      if (line.startsWith("> ")) {
-        result.push(line.replace("> ", " "));
-      } else {
-        result.push(":::");
-        result.push("");
-        matching = false;
-      }
-    } else {
-      result.push(line);
-    }
-  }
-
-  // ensure ::: is closed if we're still in an alert
-  if (matching) result.push(":::");
 
   return result.join("\n");
 }
