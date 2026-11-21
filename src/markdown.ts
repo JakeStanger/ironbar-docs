@@ -1,6 +1,7 @@
 import { remark } from "remark";
 import remarkMdx from "remark-mdx";
 import { type Action, SKIP, visit } from "unist-util-visit";
+import GithubSlugger from "github-slugger";
 import type { Node, Parent, Literal } from "unist";
 import { type HeaderDepth, MAX_HEADER_DEPTH } from "./utils.ts";
 import type { SchemaData } from "./schema.ts";
@@ -46,11 +47,6 @@ export function processRustDocMarkdown(
           mode = "styling";
           continue;
         }
-
-        // filter out as we get this data elsewhere
-        // TODO: Remove these lines from Ironbar doc comments
-        if (line.startsWith("**Default**")) continue;
-        if (line.startsWith("**Valid options**")) continue;
 
         if (line.startsWith("#")) {
           const lineParts = line.split(" ");
@@ -172,13 +168,14 @@ function fixupAlerts(markdown: string): string {
   for (const line of lines) {
     if (line.startsWith("> [!")) {
       let alertType = line.replace("> [!", "").replace("]", "");
-      alertType = ALERT_MAP[alertType as keyof typeof ALERT_MAP];
+      alertType = ALERT_MAP[alertType as keyof typeof ALERT_MAP] || "NOTE";
 
       result.push(":::" + alertType);
       matching = true;
     } else if (matching) {
-      if (line.startsWith("> ")) result.push(line.replace("> ", " "));
-      else {
+      if (line.startsWith("> ")) {
+        result.push(line.replace("> ", " "));
+      } else {
         result.push(":::");
         result.push("");
         matching = false;
@@ -187,6 +184,9 @@ function fixupAlerts(markdown: string): string {
       result.push(line);
     }
   }
+
+  // ensure ::: is closed if we're still in an alert
+  if (matching) result.push(":::");
 
   return result.join("\n");
 }
@@ -205,9 +205,19 @@ function fixupHeadings(markdown: string): string {
   );
 }
 
-export interface HeaderMap {
-  [key: string]: { children: HeaderMap };
+/**
+ * A heading on the page, and its sub-headings.
+ * Stored as an ordered list so duplicate heading text is preserved.
+ */
+export interface HeaderNode {
+  text: string;
+  /** The heading's (page-unique) anchor ID. */
+  slug: string;
+  depth: number;
+  children: HeaderNode[];
 }
+
+export type HeaderMap = HeaderNode[];
 
 export type PageMarkdownResult = {
   markdown: string;
@@ -240,13 +250,14 @@ type JsxElement = Parent & {
   attributes: JsxElementAttribute[];
 };
 
-const ALERT_MAP = {
-  NOTE: "note",
-  TIP: "tip",
-  IMPORTANT: "note[Important]",
-  WARNING: "caution",
-  CAUTION: "danger",
-} as const;
+/** Map between GH alert types and Starlight `<Aside>` props */
+const ASIDE_MAP: Record<string, { type: string; title?: string }> = {
+  NOTE: { type: "note" },
+  TIP: { type: "tip" },
+  IMPORTANT: { type: "note", title: "Important" },
+  WARNING: { type: "caution" },
+  CAUTION: { type: "danger" },
+};
 
 function isParent(node: Node): node is Parent {
   return !!(node as Parent).children;
@@ -264,10 +275,17 @@ export async function processPage(
   const preHandlers = [fixupLinks, fixupEncoding];
   const postHandlers = [addHeader(title), fixupHeadings];
 
-  const headerMap: HeaderMap = {};
-  let treeNodes = [headerMap];
+  const headerMap: HeaderMap = [];
+  // headings are processed in document order,
+  // so a page-scoped slugger de-duplicates IDs the same way GitHub does.
+  const slugger = new GithubSlugger();
 
   markdown = preHandlers.reduce((md, func) => func(md), markdown);
+
+  // top-level property IDs are just the property name, eg `#format`.
+  // where a page has several blocks, these may collide,
+  // so they are prefixed with their section heading instead.
+  const prefixPropertyIds = (markdown.match(/%properties/g) ?? []).length > 1;
 
   markdown = await remark()
     .use(remarkMdx)
@@ -283,12 +301,17 @@ export async function processPage(
 
             const depth = heading.depth;
 
-            const id = headingText.toLowerCase().replaceAll(" ", "-");
+            const id = slugger.slug(headingText);
 
             currHeader = id;
             currHeaderDepth = heading.depth;
 
-            mapHeader(treeNodes, depth, headingText);
+            mapHeader(headerMap, {
+              text: headingText,
+              slug: id,
+              depth,
+              children: [],
+            });
 
             const anchorHeading: JsxElement = {
               type: "mdxJsxFlowElement",
@@ -314,8 +337,8 @@ export async function processPage(
             if (!asideMatch) {
               break;
             }
-            const asideType =
-              ALERT_MAP[asideMatch[1] as keyof typeof ALERT_MAP] || "note";
+            const { type: asideType, title: asideTitle } =
+              ASIDE_MAP[asideMatch[1]] ?? ASIDE_MAP.NOTE;
 
             replaceText(blockQuote, asideMatch[0], "");
 
@@ -324,6 +347,15 @@ export async function processPage(
               name: "Aside",
               attributes: [
                 { type: "mdxJsxAttribute", name: "type", value: asideType },
+                ...(asideTitle
+                  ? [
+                      {
+                        type: "mdxJsxAttribute",
+                        name: "title",
+                        value: asideTitle,
+                      } as const,
+                    ]
+                  : []),
               ],
               children: blockQuote.children,
             };
@@ -380,6 +412,15 @@ export async function processPage(
                   name: "heading",
                   value: currHeader,
                 },
+                ...(prefixPropertyIds
+                  ? [
+                      {
+                        type: "mdxJsxAttribute",
+                        name: "idPrefix",
+                        value: currHeader,
+                      } as const,
+                    ]
+                  : []),
               ],
               children: [],
             };
@@ -492,29 +533,18 @@ function properties(
 }
 
 /**
- * Adds the header to the header map.
- * @param treeNodes
- * @param depth
- * @param headingText
+ * Adds the header to the header map,
+ * nesting it under the most recent header with a lower depth.
+ * @param headerMap
+ * @param node
  */
-function mapHeader(treeNodes: HeaderMap[], depth: number, headingText: string) {
-  // walk backwards to find the nearest existing ancestor
-  let parentIdx = depth - 1;
-  while (parentIdx > 0 && !treeNodes[parentIdx]) {
-    parentIdx--;
+function mapHeader(headerMap: HeaderMap, node: HeaderNode) {
+  let siblings = headerMap;
+  while (siblings.length) {
+    const last = siblings[siblings.length - 1];
+    if (last.depth >= node.depth) break;
+    siblings = last.children;
   }
 
-  const parentHeader = treeNodes[parentIdx];
-  parentHeader[headingText] = {
-    children: {},
-  };
-
-  // clear any deeper entries so they don't get reused
-  treeNodes.length = depth + 1;
-
-  if (typeof treeNodes[depth] === "number") {
-    treeNodes[depth] = {};
-  }
-
-  treeNodes[depth] = parentHeader[headingText].children;
+  siblings.push(node);
 }
