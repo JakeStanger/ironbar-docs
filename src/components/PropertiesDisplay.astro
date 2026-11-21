@@ -11,7 +11,7 @@ interface Props {
   depth: HeaderDepth;
   typeName: Type;
   overrides?: Partial<Definition>;
-  includeCommon: false;
+  includeCommon: boolean;
   schema: keyof SchemaData;
   /**
    * Prefix for generated heading IDs.
@@ -68,7 +68,7 @@ if (profilesProperty) {
   const profileType = resolveReference(schema, profileTypeWrapper.definition.anyOf[0].$ref);
   profileSupportedProperties.push(...Object.keys(profileType.definition.properties));
 
-  stateType = profileType.definition.properties.when;
+  stateType = { ...profileType.definition.properties.when };
 
   // we don't want the wrapper struct's internal docs, use the module-specific docs instead.
   if (stateType.$ref) {

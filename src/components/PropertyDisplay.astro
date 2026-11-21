@@ -52,7 +52,7 @@ function getReference(property: Property): ResolvedReference | undefined {
 }
 
 const reference = getReference(property as Property);
-const definition = reference?.definition;
+const definition = { ...reference?.definition };
 
 const displayDefault = getDisplayValue(property.default, property.format);
 
