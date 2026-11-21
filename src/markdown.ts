@@ -5,6 +5,7 @@ import GithubSlugger from "github-slugger";
 import type { Node, Parent, Literal } from "unist";
 import { type HeaderDepth, MAX_HEADER_DEPTH } from "./utils.ts";
 import type { SchemaData } from "./schema.ts";
+import type { AstroIntegrationLogger } from "astro";
 
 type ParserMode = "markdown" | "example" | "exampleText" | "styling";
 
@@ -271,6 +272,7 @@ export async function processPage(
   markdown: string,
   title: string,
   typeName: string,
+  logger: AstroIntegrationLogger,
 ): Promise<PageMarkdownResult> {
   const preHandlers = [fixupLinks, fixupEncoding];
   const postHandlers = [addHeader(title), fixupHeadings];
@@ -375,7 +377,12 @@ export async function processPage(
             }
 
             const propertiesData = properties(matcher, typeName);
-            if (!propertiesData) break;
+            if (!propertiesData) {
+              logger.error(
+                `Invalid properties syntax on page '${title}': ${matcher}`,
+              );
+              break;
+            }
 
             const propertiesDisplay: JsxElement = {
               type: "mdxJsxFlowElement",
@@ -527,9 +534,6 @@ function properties(
   if (match) {
     return { typeName: match[1], schema: "config" };
   }
-
-  // TODO: use context error logger
-  console.error("Invalid properties syntax received");
 }
 
 /**

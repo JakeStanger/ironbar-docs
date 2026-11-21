@@ -111,7 +111,12 @@ async function getFilesRecursive(
       if (typeName in aliases)
         typeName = aliases[typeName as keyof typeof aliases];
 
-      const content = await processPage(obj.object.text, title, typeName);
+      const content = await processPage(
+        obj.object.text,
+        title,
+        typeName,
+        context.logger,
+      );
 
       const mdString = content.markdown;
 
