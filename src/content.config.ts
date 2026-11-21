@@ -2,8 +2,8 @@ import { defineCollection } from "astro:content";
 import { docsSchema } from "@astrojs/starlight/schema";
 import { changelogsLoader } from "starlight-changelogs/loader";
 import type { Loader, LoaderContext } from "astro/loaders";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { writeFile } from 'node:fs/promises';
+import { mkdirSync, readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { processPage } from "./markdown.ts";
 import { aliases, type Schema, type SchemaData, type Type } from "./schema.ts";
 import type { DataEntry } from "astro/content/config";
@@ -80,7 +80,10 @@ async function getFilesRecursive(
   directory: GitHubDirectory,
   version: string,
   context: LoaderContext,
+  visitedIds: Set<string>,
 ) {
+  if (!directory.entries) return;
+
   for (const obj of directory.entries) {
     if (isFile(obj.object)) {
       if (!obj.name.endsWith(".md")) continue;
@@ -91,11 +94,13 @@ async function getFilesRecursive(
       const id = obj.path
         .toLowerCase()
         .replace("docs/", "")
-        .replace("home", "index")
-        .replace(".md", "")
+        .replace("home.md", "index.md")
+        .replace(/\.md$/, "")
         .replaceAll(" ", "-");
 
-      context.logger.info(id);
+      visitedIds.add(id);
+
+      context.logger.debug(obj.path + " | " + id);
 
       const title = obj.name.replace(".md", "");
 
@@ -110,10 +115,6 @@ async function getFilesRecursive(
 
       const mdString = content.markdown;
 
-      // if (id === 'modules/battery') {
-      //   process.exit();
-      // }
-
       const filePath = path.join(
         "node_modules",
         ".cache",
@@ -121,17 +122,20 @@ async function getFilesRecursive(
         obj.path + "x",
       );
 
+      // anything added to the entry data must be included here,
+      // otherwise cached entries will be reused with stale data.
       const digest = context.generateDigest({
         id,
         filePath,
         body: mdString,
+        typeName,
+        headerMap: content.headerMap,
       });
 
       // cache file in project `cache` folder
       // as mdx requires deferred rendering
       mkdirSync(path.dirname(filePath), { recursive: true });
       await writeFile(filePath, mdString);
-      // writeFileSync(filePath, mdString);
 
       // `entryTypes` is marked internal
       const entryType: ContentEntryType = (
@@ -191,7 +195,7 @@ async function getFilesRecursive(
       // as `store.set` skips this when it does.
       // this avoids `UnknownContentCollectionError`.
       if (!updated) context.store.addModuleImport(filePath);
-    } else await getFilesRecursive(obj.object, version, context);
+    } else await getFilesRecursive(obj.object, version, context, visitedIds);
   }
 }
 
@@ -223,8 +227,7 @@ async function getGraphqlData<TReq, TRes>(
   });
 
   if (isErrorResponse(data)) {
-    context.logger.error(data.message);
-    return undefined;
+    throw new Error(`GraphQL request failed: ${data.message}`);
   }
 
   if (data.errors) {
@@ -268,6 +271,8 @@ function ironbarDocsLoader(): Loader {
     load: async (context) => {
       const versions = await getVersions(context);
 
+      let visitedIds = new Set<string>();
+
       for (const version of versions) {
         // TODO: remove once merged
         let reqVersion = version === "master" ? "docs/starlight" : version;
@@ -283,7 +288,20 @@ function ironbarDocsLoader(): Loader {
 
         if (!data) continue;
 
-        await getFilesRecursive(data.repository.object, version, context);
+        await getFilesRecursive(
+          data.repository.object,
+          version,
+          context,
+          visitedIds,
+        );
+      }
+
+      // handle deleted files
+      for (const key of context.store.keys()) {
+        context.logger.info(key);
+        if (!visitedIds.has(key)) {
+          context.store.delete(key);
+        }
       }
     },
   };
@@ -327,22 +345,36 @@ function schemaLoader(): Loader {
           const url = `https://f.ironb.ar/${file}`;
           const ipcUrl = `https://f.ironb.ar/${ipcFile}`;
 
-          const config = await fetch(url, {
+          const configRes = await fetch(url, {
             headers: { accept: "application/json" },
-          })
-            .then<Schema>((r) => r.json())
-            .catch((err) => {
-              context.logger.error(`Failed to load schema for ${tag}: ${err}`);
-              throw err;
-            });
+          });
 
-          const ipc = await fetch(ipcUrl, {
+          let config: Schema | undefined;
+          if (configRes.ok) {
+            config = await configRes.json();
+          } else {
+            const body = await configRes
+              .text()
+              .catch(() => "<unreadable body>");
+
+            throw new Error(
+              `Failed to load schema for ${tag}: [${configRes.status}] ${body}`,
+            );
+          }
+
+          const ipcRes = await fetch(ipcUrl, {
             headers: { accept: "application/json" },
-          })
-            .then<Schema>((r) => r.json())
-            .catch((err) => {
-              context.logger.error(`Failed to load ipc schema for ${tag}: ${err}`);
-            });
+          });
+
+          let ipc: Schema | undefined;
+          if (ipcRes.ok) {
+            ipc = await ipcRes.json();
+          } else {
+            const body = await ipcRes.text().catch(() => "<unreadable body>");
+            context.logger.error(
+              `Failed to load ipc schema for ${tag}: [${ipcRes.status}] ${body}`,
+            );
+          }
 
           return { config, ipc };
         }),
