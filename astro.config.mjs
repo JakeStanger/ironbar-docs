@@ -6,6 +6,7 @@ import starlightChangelogs, {
 } from "starlight-changelogs";
 import markdownIntegration from "astro-md-2";
 import remarkDirective from "remark-directive";
+import { unified } from "@astrojs/markdown-remark";
 import fs from "node:fs";
 
 import cloudflare from "@astrojs/cloudflare";
@@ -25,15 +26,36 @@ const corn = {
   ...grammar,
 };
 
+/**
+ * `astro-md-2` only reads the legacy top-level markdown plugin lists,
+ * so pass it the processor's plugins (incl. Starlight's expressive-code).
+ * @returns {import("astro").AstroIntegration}
+ */
+function markdownComponentIntegration() {
+  const integration = markdownIntegration();
+  return {
+    ...integration,
+    hooks: {
+      "astro:config:done": (options) => {
+        const { processor, ...markdown } = options.config.markdown;
+        integration.hooks["astro:config:done"]?.({
+          ...options,
+          config: {
+            ...options.config,
+            markdown: { ...markdown, ...processor?.options },
+          },
+        });
+      },
+    },
+  };
+}
+
 // https://astro.build/config
 export default defineConfig({
   site: "https://ironb.ar",
   integrations: [
-    markdownIntegration(),
     starlight({
-      plugins: [
-        starlightChangelogs(),
-      ],
+      plugins: [starlightChangelogs()],
       routeMiddleware: "./src/routeMiddleware.ts",
       title: "Ironbar",
       description:
@@ -75,10 +97,13 @@ export default defineConfig({
       },
       customCss: ["./src/styles/global.css"],
     }),
+    markdownComponentIntegration(),
   ],
 
   markdown: {
-    remarkPlugins: [remarkDirective],
+    processor: unified({
+      remarkPlugins: [remarkDirective],
+    }),
     shikiConfig: {
       langs: [corn],
     },
