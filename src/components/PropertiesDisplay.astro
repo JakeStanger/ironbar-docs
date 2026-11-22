@@ -55,25 +55,32 @@ if (profilesProperty) {
 ---
 
 <div>
-  {stateType && (
-    <>
-      <Aside>
-        <p>
-          This module supports <a href="/guides/profiles">profiles</a>.
-          Check for properties with the <Badge text="Profile" variant="success" /> badge.
-        </p>
+  {typeName !== "CommonConfig" && (
+    <Aside type='tip'>
+      <p>
+        In addition to the options listed below,
+        all modules support <a href="/guides/configuration-guide#33-module-level-options">common properties</a>.
+      </p>
+    </Aside>
+  )}
 
-        <PropertyDisplay
-          depth={depth + 1 as HeaderDepth}
-          parentHeader={idPrefix}
-          name={"profiles.<name>.when"}
-          profileSupported={false}
-          property={stateType}
-          required={true}
-          schema={schema}
-        />
-      </Aside>
-    </>
+  {stateType && (
+    <Aside>
+      <p>
+        This module supports <a href="/guides/profiles">profiles</a>.
+        Check for properties with the <Badge text="Profile" variant="success" /> badge.
+      </p>
+
+      <PropertyDisplay
+        depth={depth + 1 as HeaderDepth}
+        parentHeader={idPrefix}
+        name={"profiles.<name>.when"}
+        profileSupported={false}
+        property={stateType}
+        required={true}
+        schema={schema}
+      />
+    </Aside>
   )}
 
   {properties.filter(p => p !== "profiles").map((propName) => (
