@@ -113,7 +113,7 @@ export function getDisplayValue(value: JsonValue | undefined, format?: string) {
   }
 
   if (typeof value === "object") {
-    return JSON.stringify(value);
+    return JSON.stringify(value, null, 2);
   }
 
   if (typeof value === "string" && !value.startsWith("'")) {

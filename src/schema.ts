@@ -39,6 +39,7 @@ export interface Definition {
 export interface Property {
   $ref?: string;
   additionalProperties?: { $ref: string };
+  title?: string;
   description?: string;
   type?: string | string[];
   format?: string;

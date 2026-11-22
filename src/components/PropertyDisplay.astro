@@ -1,6 +1,6 @@
 ---
 import AnchorHeading from '@astrojs/starlight/components/AnchorHeading.astro';
-import { Badge } from '@astrojs/starlight/components';
+import { Badge, Code } from '@astrojs/starlight/components';
 import Markdown from 'astro-md-2/Markdown';
 import ConfigBlock from "@components/ConfigBlock.astro";
 import { resolveReference, type Definition, type Type, type ResolvedReference, type Schema } from '../schema.ts';
@@ -38,6 +38,9 @@ if (property === undefined) throw new Error('`property` is required');
 
 // nullable fields are treated as an enum with the real variant and a null variant
 // we do not care about the null variant, as this is an implementation detail.
+const isNullable = property.anyOf?.length == 2 && property.anyOf[1].type === "null"
+  || Array.isArray(property.type) && property.type.includes("null");
+
 if(property.anyOf?.length == 2 && property.anyOf[1].type === "null") {
   const childProperty = { ...property.anyOf[0] };
   childProperty.description = property.description;
@@ -86,10 +89,36 @@ const isSimpleObject = isObject && properties.length <= 2;
 const isArray = (property.type === "array");
 const isDict = property.additionalProperties;
 
+const isTaggedKey = isEnumVariant && !Astro.props.isDictVariant && properties.length === 1
+  && property.required?.includes(properties[0]);
+const taggedKey = isTaggedKey ? properties[0] : undefined;
+const taggedValue = taggedKey ? propertySet[taggedKey] : undefined;
+const isTaggedScalar = !!taggedValue && !taggedValue.$ref && !taggedValue.anyOf
+  && !taggedValue.oneOf && !taggedValue.properties && taggedValue.type !== "object";
+
+// tagged scalars are objects in the schema, but their single key is already shown in the heading
+const hasObjectKeys = isObject && !isTaggedScalar;
+
+// enum variant headings usually describe the value already,
+// unless they are a title or the type is otherwise lost
+const showType = (isArray || !isEnumVariant || isTaggedScalar || !!property.title)
+  && (isArray || !isComplexEnum) && !hasObjectKeys;
+
+// defaults belong to the property, never its variants.
+// a missing default only means "None" for optional nullable fields;
+// otherwise it is required, or the default is unknown (not in the schema).
+const showDefault = !isEnumVariant
+  && (property.default !== undefined || (isNullable && !required));
 
 function getDisplayName() {
+  if (property.title) return property.title;
+
   if (enumKey) {
     return `{ ${enumKey} = "${propertySet[enumKey].const}" }`;
+  }
+
+  if (isTaggedScalar) {
+    return `{ ${taggedKey} = ${getDisplayType(schema, "" as Type, taggedValue)} }`;
   }
 
   if (isSimpleObject && isEnumVariant && !Astro.props.isDictVariant) {
@@ -160,30 +189,47 @@ const MAX_DEPTH = 10;
 
   <Markdown of={markdown.markdown || "*No description provided*."} />
 
-  {(isArray || !isEnumVariant) && (
-    <p>
-      {(isArray || !isComplexEnum) && !isObject && (
-        <>
-          <b>Type: </b>
-          <code>{displayType}</code>
-          <br />
-        </>
+  {(showType || showDefault) && (
+    <table>
+      {showType && (
+        <tr>
+          <th>Type</th>
+          <td><code>{displayType}</code></td>
+        </tr>
       )}
 
-      <b>Default: </b>
-      <code>{displayDefault}</code>
-    </p>
+      {showDefault && (
+        <tr>
+          <th>Default</th>
+          <td>
+            {displayDefault.length < 50 ? (
+              <code>{displayDefault}</code>
+            ) : (
+              <details>
+                <summary>Show</summary>
+                {displayDefault.length < 50 ? (
+                  <code>{displayDefault}</code>
+                ) : (
+                  <Code code={displayDefault} lang="json" />
+                )}
+              </details>
+            )}
+          </td>
+        </tr>
+      )}
+    </table>
+    <br />
   )}
 
   {markdown.example && (
     <>
       <AnchorHeading level={Math.min(depth+1, 6) as HeaderDepth} id={joinIds(headerId, "example")}>Example</AnchorHeading>
-      <p>{markdown.exampleText}</p>
+      <Markdown of={markdown.exampleText} />
       <ConfigBlock corn={markdown.example} />
     </>
   )}
 
-  {isObject && !IGNORED_TYPES.includes(reference?.typeName) && (
+  {hasObjectKeys && !IGNORED_TYPES.includes(reference?.typeName) && (
     <details>
       <summary>Object keys</summary>
       {properties.map(propName => (
@@ -203,6 +249,7 @@ const MAX_DEPTH = 10;
 
   {isComplexEnum && !IGNORED_TYPES.includes(reference?.typeName) && (
     <div style={{paddingLeft: "20px", borderLeft: "2px solid var(--sl-color-gray-5)"}}>
+      <p><b>Variants</b></p>
       {(property.anyOf ?? definition?.anyOf ?? definition?.oneOf)?.map(((prop, i) => (
         <Astro.self
           depth={depth + 1 as HeaderDepth}
