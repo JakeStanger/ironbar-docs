@@ -3,7 +3,7 @@ import { docsSchema } from "@astrojs/starlight/schema";
 import { changelogsLoader } from "starlight-changelogs/loader";
 import type { Loader, LoaderContext } from "astro/loaders";
 import { mkdirSync, readFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { processPage } from "./markdown.ts";
 import { aliases, type Schema, type SchemaData, type Type } from "./schema.ts";
 import type { DataEntry } from "astro/content/config";
@@ -267,6 +267,71 @@ async function getVersions(context: LoaderContext): Promise<string[]> {
   return [MASTER, ...versions];
 }
 
+/**
+ * Reads a local docs directory into the same structure returned by GitHub.
+ * @param dir the directory on disk
+ * @param repoPath the path to the directory, relative to the repo root
+ */
+async function readDirectory(
+  dir: string,
+  repoPath: string,
+): Promise<GitHubDirectory> {
+  const entries: GitHubObject[] = [];
+
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const { name } = entry;
+    const diskPath = path.join(dir, name);
+    const objPath = `${repoPath}/${name}`;
+
+    if (entry.isDirectory()) {
+      const object = await readDirectory(diskPath, objPath);
+      entries.push({ name, path: objPath, object });
+    } else if (name.endsWith(".md")) {
+      const text = await readFile(diskPath, "utf-8");
+      entries.push({
+        name,
+        path: objPath,
+        object: { id: objPath, isTruncated: false, text },
+      });
+    }
+  }
+
+  // match git's tree order, as this affects the sidebar.
+  // directories are sorted as though they have a trailing slash.
+  const sortKey = ({ name, object }: GitHubObject) =>
+    Buffer.from(isFile(object) ? name : `${name}/`);
+  entries.sort((a, b) => Buffer.compare(sortKey(a), sortKey(b)));
+
+  return { entries };
+}
+
+async function getDocsDirectory(
+  context: LoaderContext,
+  version: string,
+): Promise<GitHubDirectory | undefined> {
+  // allow loading from disk for easier debugging
+  if (import.meta.env.IRONBAR_DOCS_DIR && version === MASTER) {
+    return readDirectory(import.meta.env.IRONBAR_DOCS_DIR, "docs");
+  }
+
+  const reqVersion = version === MASTER ? siteConfig.repo.master_docs_ref : version;
+
+  const data = await getGraphqlData<
+    FilesRequest,
+    { repository: { object: GitHubDirectory | null } }
+  >(context, "files", {
+    owner: siteConfig.repo.owner,
+    name: siteConfig.repo.name,
+    object: `${reqVersion}:docs`,
+  });
+
+  if (data && !data.repository.object) {
+    throw new Error(`Docs directory not found for ${version}`);
+  }
+
+  return data?.repository.object ?? undefined;
+}
+
 function ironbarDocsLoader(): Loader {
   // use default loader to include content from this repo
   const baseLoader = docsLoader();
@@ -297,26 +362,11 @@ function ironbarDocsLoader(): Loader {
       let visitedIds = new Set<string>();
 
       for (const version of versions) {
-        // TODO: remove once merged
-        let reqVersion = version === "master" ? "docs/starlight" : version;
+        const directory = await getDocsDirectory(context, version);
 
-        const data = await getGraphqlData<
-          FilesRequest,
-          { repository: { object: GitHubDirectory } }
-        >(context, "files", {
-          owner: "JakeStanger",
-          name: "ironbar",
-          object: `${reqVersion}:docs`,
-        });
+        if (!directory) continue;
 
-        if (!data) continue;
-
-        await getFilesRecursive(
-          data.repository.object,
-          version,
-          context,
-          visitedIds,
-        );
+        await getFilesRecursive(directory, version, context, visitedIds);
       }
 
       // handle deleted files.

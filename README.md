@@ -21,6 +21,9 @@ To run the site locally, use `pnpm run dev`.
 You can set `IRONBAR_SCHEMA_FILE=path/to/schema.json` to use a local file
 rather than pulling the remote schema.
 
+Similarly, set `IRONBAR_DOCS_DIR=path/to/ironbar/docs` to use local documentation
+for the `master` version, rather than pulling it from GitHub.
+
 The `GITHUB_TOKEN` environment variable must be set.
 This does not require any special permissions.
 
