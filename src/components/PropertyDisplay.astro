@@ -1,13 +1,17 @@
 ---
 import AnchorHeading from '@astrojs/starlight/components/AnchorHeading.astro';
-import { Badge, Code } from '@astrojs/starlight/components';
+import { Code } from '@astrojs/starlight/components';
 import Markdown from 'astro-md-2/Markdown';
+import _ from 'lodash';
 import ConfigBlock from "@components/ConfigBlock.astro";
-import { resolveReference, type Definition, type Type, type ResolvedReference, type Schema } from '../schema.ts';
+import type { Property, Schema } from '../schema.ts';
 import { processRustDocMarkdown } from "../markdown.ts";
-import { getDisplayType, getDisplayValue, joinIds, merge, slugify } from "../utils.ts";
+import { getLinkChecker } from "../versions.ts";
+import { getPropertyInfo } from "../property.ts";
+import { getDisplayType, getDisplayValue, getValueType, joinIds, link, slugify } from "../utils.ts";
 import type { HeaderDepth } from "../utils.ts";
-import type { Property } from "../schema.ts";
+import PropertyHeader from "@components/PropertyHeader.astro";
+import config from "../config.ts";
 
 interface Props {
   depth: HeaderDepth;
@@ -17,9 +21,13 @@ interface Props {
   parentHeader?: string;
   required: boolean;
   profileSupported: boolean;
-  isDictVariant?: boolean;
-  property: Property | Definition;
+  property: Property;
   schema: Schema;
+  /**
+   * Shows discriminated variants by their value alone, eg `ping` rather than `{ command = "ping" }`.
+   * Used for IPC, where each command has its own JSON example.
+   */
+  compactVariants?: boolean;
 }
 
 const {
@@ -30,113 +38,60 @@ const {
   parentHeader,
   required,
   profileSupported,
+  schema,
+  compactVariants = false,
 } = Astro.props as Props;
 
-let { property, schema } = Astro.props;
+if (Astro.props.property === undefined) throw new Error('`property` is required');
 
-if (property === undefined) throw new Error('`property` is required');
+const info = getPropertyInfo(schema, Astro.props.property, index !== undefined);
+const { property, kind, isArray, isEnumVariant, keys, requiredKeys, variants, discriminator } = info;
 
-// nullable fields are treated as an enum with the real variant and a null variant
-// we do not care about the null variant, as this is an implementation detail.
-const isNullable = property.anyOf?.length == 2 && property.anyOf[1].type === "null"
-  || Array.isArray(property.type) && property.type.includes("null");
+const typeName = info.reference?.typeName;
+const isEnum = variants.length > 0;
 
-if(property.anyOf?.length == 2 && property.anyOf[1].type === "null") {
-  const childProperty = { ...property.anyOf[0] };
-  childProperty.description = property.description;
-  childProperty.default = property.default;
-  property = childProperty;
-}
-
-function getReference(property: Property): ResolvedReference | undefined {
-  if (property.$ref) return resolveReference(schema, property.$ref);
-  if (property.items?.$ref) return resolveReference(schema, property.items.$ref);
-  if (property.additionalProperties?.$ref) return resolveReference(schema, property.additionalProperties.$ref);
-}
-
-const reference = getReference(property as Property);
-const definition = { ...reference?.definition };
-
+const displayType = getDisplayType(schema, typeName ?? "", property);
 const displayDefault = getDisplayValue(property.default, property.format);
 
-let propertySet = property.properties ?? definition?.properties;
-let properties = Object.keys(propertySet ?? {});
+// tagged variants already show their single key in the heading
+const hasObjectKeys = Object.keys(keys).length > 0 && kind !== "tagged";
 
-// most enums use a string property with a const value as their discriminator
-// this attempts to discover which property is used
-const enumKey = properties.find(propName => {
-  const childProperty = propertySet[propName];
-  const required = property.required?.includes(propName);
-  return required && childProperty.type === "string" && childProperty.const;
-});
-
-const displayType = getDisplayType(schema, reference?.typeName ?? "" as Type, property);
-
-properties = properties.filter(p => p !== enumKey);
-
-// in some cases we'll get properties from the property,
-// then find the only property is the enum key,
-// in which case we need to look up the reference properties.
-if(enumKey && !properties.length) {
-  propertySet = {...definition?.properties, ...property.properties};
-  properties = Object.keys(propertySet ?? {}).filter(p => p !== enumKey);
-}
-
-const isComplexEnum = !!(property?.anyOf ?? definition?.anyOf ?? definition?.oneOf);
-const isEnumVariant = index != undefined;
-const isObject = !!properties?.length && property.type !== "array";
-const isSimpleObject = isObject && properties.length <= 2;
-const isArray = (property.type === "array");
-const isDict = property.additionalProperties;
-
-const isTaggedKey = isEnumVariant && !Astro.props.isDictVariant && properties.length === 1
-  && property.required?.includes(properties[0]);
-const taggedKey = isTaggedKey ? properties[0] : undefined;
-const taggedValue = taggedKey ? propertySet[taggedKey] : undefined;
-const isTaggedScalar = !!taggedValue && !taggedValue.$ref && !taggedValue.anyOf
-  && !taggedValue.oneOf && !taggedValue.properties && taggedValue.type !== "object";
-
-// tagged scalars are objects in the schema, but their single key is already shown in the heading
-const hasObjectKeys = isObject && !isTaggedScalar;
-
+// types are only useful for arrays of scalars, as other items are documented in full.
 // enum variant headings usually describe the value already,
-// unless they are a title or the type is otherwise lost
-const showType = (isArray || !isEnumVariant || isTaggedScalar || !!property.title)
-  && (isArray || !isComplexEnum) && !hasObjectKeys;
+// unless they are a title or the type is otherwise lost.
+// a discriminated object with no other keys is always just `object`.
+const showType = !isEnum && !hasObjectKeys && !discriminator
+  && (isArray ? kind === "scalar" : !isEnumVariant || kind === "tagged" || !!property.title);
 
 // defaults belong to the property, never its variants.
 // a missing default only means "None" for optional nullable fields;
 // otherwise it is required, or the default is unknown (not in the schema).
 const showDefault = !isEnumVariant
-  && (property.default !== undefined || (isNullable && !required));
+  && (property.default !== undefined || (info.isNullable && !required));
 
 function getDisplayName() {
   if (property.title) return property.title;
 
-  if (enumKey) {
-    return `{ ${enumKey} = "${propertySet[enumKey].const}" }`;
+  if (discriminator) {
+    return compactVariants
+      ? discriminator.value
+      : `{ ${discriminator.key} = "${discriminator.value}" }`;
   }
 
-  if (isTaggedScalar) {
-    return `{ ${taggedKey} = ${getDisplayType(schema, "" as Type, taggedValue)} }`;
+  if (kind === "tagged") {
+    const [[key, value]] = Object.entries(keys);
+    return `{ ${key} = ${getDisplayType(schema, "", value).name} }`;
   }
 
-  if (isSimpleObject && isEnumVariant && !Astro.props.isDictVariant) {
-    return "{ " + Object.keys(property.properties ?? {}).join(', ') + " }";
+  // larger objects are too long for a heading
+  if (kind === "object" && !isArray && isEnumVariant && Object.keys(keys).length <= 2) {
+    return `{ ${Object.keys(keys).join(', ')} }`;
   }
 
-  return ([namePrefix, name || displayType].filter(p => p).join('.'));
+  return ([namePrefix, name || displayType.name].filter(p => p).join('.'));
 }
 
 const displayName = getDisplayName();
-
-if(isDict && isComplexEnum) {
-  for(const prop of definition?.oneOf) {
-    const innerProp = prop.properties[prop.required[0]];
-
-    merge(prop, innerProp);
-  }
-}
 
 /**
  * Gets the ID for this heading, relative to its parent.
@@ -146,22 +101,33 @@ if(isDict && isComplexEnum) {
  * which is why a de-duplicating slugger is not used here.
  */
 function getLocalId(): string {
-  // named properties use their key, so `parent-child`
   if (name) return slugify(name);
-  // enum variants with a discriminator use its value, eg `{ type = "foo" }` -> `foo`
-  if (enumKey) return slugify(String(propertySet[enumKey].const));
+  if (discriminator) return slugify(discriminator.value);
 
   return slugify(displayName) || `variant-${(index ?? 0) + 1}`;
 }
 
 const headerId = joinIds(parentHeader, getLocalId());
 
-const markdown = processRustDocMarkdown(property.description ?? definition?.description, depth);
+// warn about wiki-style links in doc comments, eg `(images)`
+const checkLink = await getLinkChecker(
+  Astro.locals.starlightRoute.id,
+  (Astro.locals as { version: string }).version,
+);
 
-const hasLeftBadges = isEnumVariant;
-const hasRightBadges = required || isComplexEnum || profileSupported;
+const markdown = processRustDocMarkdown(
+  property.description ?? info.reference?.definition.description,
+  depth,
+  headerId,
+  checkLink,
+);
 
-const IGNORED_TYPES = ['BarConfig', 'ModuleConfig', 'WidgetConfig'];
+// see `common_types` and `ignored_types` in `config.corn`
+const COMMON_TYPES = config.schema.common_types;
+const IGNORED_TYPES = [...config.schema.ignored_types, ...COMMON_TYPES];
+
+const isCommonType = !!typeName && COMMON_TYPES.includes(typeName);
+const isIgnoredType = !!typeName && IGNORED_TYPES.includes(typeName);
 
 // avoid infinite recursion - nothing should be this deep
 const MAX_DEPTH = 10;
@@ -169,32 +135,32 @@ const MAX_DEPTH = 10;
 ---
 
 {depth < MAX_DEPTH && <>
-  <AnchorHeading level={Math.min(depth, 6) as HeaderDepth} id={headerId}>
-    {hasLeftBadges && (
-      <span style={{paddingRight: '6px'}}>
-        {index != undefined && <Badge text={(index+1).toString()} variant="caution" size="small" />}
-      </span>
-    )}
-
-    <code>{displayName}</code>
-
-    {hasRightBadges && (
-      <span style={{paddingLeft: '6px'}}>
-        {required && <Badge text="Required" variant="danger" />}
-        {isComplexEnum && <Badge text="Enum" />}
-        {profileSupported && <Badge text="Profile" variant="success" />}
-      </span>
-    )}
-  </AnchorHeading>
+  <PropertyHeader
+    depth={depth}
+    id={headerId}
+    name={displayName}
+    index={index}
+    required={required}
+    profileSupported={profileSupported}
+    isEnum={isEnum}
+    isArray={isArray}
+    isDynamicString={typeName === "DynamicString"}
+  />
 
   <Markdown of={markdown.markdown || "*No description provided*."} />
 
+  {isCommonType && (
+    <p><i>
+      This is a common type. Its definition can be found <a href={link(`/configuration/module-level-options#${_.kebabCase(typeName)}`, Astro.locals.version)}>here</a>.
+    </i></p>
+  )}
+
   {(showType || showDefault) && (
-    <table>
+    <table class="details">
       {showType && (
         <tr>
           <th>Type</th>
-          <td><code>{displayType}</code></td>
+          <td><code title={displayType.details} style={{cursor: !!displayType.details ? 'help' : 'auto'}}>{displayType.name}</code></td>
         </tr>
       )}
 
@@ -202,23 +168,20 @@ const MAX_DEPTH = 10;
         <tr>
           <th>Default</th>
           <td>
-            {displayDefault.length < 50 ? (
-              <code>{displayDefault}</code>
-            ) : (
+            {(profileSupported && displayDefault === "None") ? (
+              <a href="#default-profiles">See here</a>
+              ) : displayDefault.includes('\n') ? (
               <details>
                 <summary>Show</summary>
-                {displayDefault.length < 50 ? (
-                  <code>{displayDefault}</code>
-                ) : (
-                  <Code code={displayDefault} lang="json" />
-                )}
+                <Code code={displayDefault} lang="json" />
               </details>
+            ) : (
+              <code class:list={["value", getValueType(property.default)]}>{displayDefault}</code>
             )}
           </td>
         </tr>
       )}
     </table>
-    <br />
   )}
 
   {markdown.example && (
@@ -229,39 +192,60 @@ const MAX_DEPTH = 10;
     </>
   )}
 
-  {hasObjectKeys && !IGNORED_TYPES.includes(reference?.typeName) && (
+  {hasObjectKeys && !isIgnoredType && (
     <details>
       <summary>Object keys</summary>
-      {properties.map(propName => (
+      {Object.entries(keys).map(([key, childProperty]) => (
         <Astro.self
           depth={depth + 1 as HeaderDepth}
-          name={propName}
-          namePrefix={!isEnumVariant ? displayName : undefined}
-          property={propertySet[propName]}
+          name={key}
+          namePrefix={!isEnumVariant && !discriminator ? displayName : undefined}
+          property={childProperty}
           schema={schema}
           parentHeader={headerId}
-          required={property.required?.includes(propName)}
+          required={requiredKeys.includes(key)}
           profileSupported={false}
+          compactVariants={compactVariants}
         />
       ))}
     </details>
   )}
 
-  {isComplexEnum && !IGNORED_TYPES.includes(reference?.typeName) && (
+  {isEnum && !isIgnoredType && (
     <div style={{paddingLeft: "20px", borderLeft: "2px solid var(--sl-color-gray-5)"}}>
       <p><b>Variants</b></p>
-      {(property.anyOf ?? definition?.anyOf ?? definition?.oneOf)?.map(((prop, i) => (
+      {variants.map((variant, i) => (
         <Astro.self
           depth={depth + 1 as HeaderDepth}
           index={i}
-          property={prop}
+          property={variant}
           schema={schema}
           parentHeader={headerId}
           required={false}
           profileSupported={false}
-          isDictVariant={isDict}
+          compactVariants={compactVariants}
         />
-      )))}
+      ))}
     </div>
   )}
 </>}
+
+<style>
+  /* the table's own margin already separates it from the content above */
+  .details tr:first-child > :is(th, td) {
+    padding-top: 0;
+  }
+
+  /* these match the corn code block colours */
+  .value.string {
+    color: light-dark(#984e4d, #ecc48d);
+  }
+
+  .value.number {
+    color: light-dark(#aa0982, #f78c6c);
+  }
+
+  .value.boolean, .value.null {
+    color: light-dark(#3b61b0, #82aaff);
+  }
+</style>

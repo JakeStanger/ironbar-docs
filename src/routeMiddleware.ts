@@ -3,9 +3,11 @@ import { getStructDefinition, type Schema, type SchemaData } from "./schema.ts";
 import type { APIContext } from "astro";
 import {
   capitalise,
+  getEnumVariants,
   getIpcCommands,
   getModuleProperties,
   joinIds,
+  PROFILES_ID,
   slugify,
 } from "./utils.ts";
 import { getCollection, getEntry } from "astro:content";
@@ -101,6 +103,17 @@ function getPropertyTocItems(
 ): TocItem[] {
   const structDef = getStructDefinition(schema, block.typeName, block.schema);
 
+  const variants = getEnumVariants(schema, structDef);
+
+  if (variants.length) {
+    return variants.map(({ name }) => ({
+      text: name,
+      depth: depth + 1,
+      slug: joinIds(block.idPrefix, slugify(name)),
+      children: [],
+    }));
+  }
+
   if (block.schema === "ipc") {
     return getIpcCommands(schema, structDef).map((command) => {
       const slug = joinIds(block.idPrefix, slugify(command.name));
@@ -119,20 +132,42 @@ function getPropertyTocItems(
     });
   }
 
-  return getModuleProperties(schema, structDef, block.includeCommon).map(
-    (property) => ({
-      text: property,
+  const items: TocItem[] = getModuleProperties(
+    schema,
+    structDef,
+    block.includeCommon,
+  ).map((property) => ({
+    text: property,
+    depth: depth + 1,
+    slug: joinIds(block.idPrefix, slugify(property)),
+    children: [],
+  }));
+
+  // the generated profiles section, after the other properties
+  if (structDef.properties?.profiles) {
+    items.push({
+      text: "Profiles",
       depth: depth + 1,
-      slug: joinIds(block.idPrefix, slugify(property)),
-      children: [],
-    }),
-  );
+      slug: PROFILES_ID,
+      children: [
+        {
+          text: "when",
+          depth: depth + 2,
+          slug: joinIds(PROFILES_ID, "when"),
+          children: [],
+        },
+      ],
+    });
+  }
+
+  return items;
 }
 
 async function addTocItems(context: APIContext, version: string) {
   const route = context.locals.starlightRoute;
 
   const items = route.toc?.items;
+
   if (!items) return;
 
   const data = route.entry.data as Record<string, any>;
@@ -162,6 +197,12 @@ async function addTocItems(context: APIContext, version: string) {
       context.logger?.error(
         `failed to fetch schema ${block.schema} for ${version} version`,
       );
+      continue;
+    }
+
+    // handle properties at document root
+    if(!block.heading) {
+      items.push(...getPropertyTocItems(schema, block, 1));
       continue;
     }
 

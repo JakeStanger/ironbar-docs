@@ -31,6 +31,7 @@ export type Type = string;
 export interface Definition {
   description: string;
   type: string;
+  additionalProperties?: { $ref: string };
   properties: Record<string, Property>;
   enum?: string[];
   anyOf?: Property[];
@@ -51,6 +52,7 @@ export interface Property {
   items?: { $ref: string };
   const?: JsonValue;
   properties?: Record<string, Property>;
+  required?: string[];
 }
 
 export interface ResolvedReference {
