@@ -8,6 +8,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
+    "deploy": "pnpm build && wrangler deploy",
     "generate-types": "wrangler types"
   },
   "dependencies": {
