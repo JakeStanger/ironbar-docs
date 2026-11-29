@@ -1,4 +1,3 @@
-// @ts-check
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import starlightChangelogs, {
@@ -8,6 +7,7 @@ import markdownIntegration from "astro-md-2";
 import remarkDirective from "remark-directive";
 import { unified } from "@astrojs/markdown-remark";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import cloudflare from "@astrojs/cloudflare";
 
@@ -26,6 +26,31 @@ const corn = {
   ...grammar,
 };
 
+// Starlight only processes markdown inside the docs directory.
+// The file does not need to exist.
+const DOCS_PATH = fileURLToPath(
+  new URL("./src/content/docs/schema.md", import.meta.url),
+);
+
+/**
+ * `astro-md-2` uses its own module's path for the file,
+ * so use a docs path while Starlight renders asides.
+ * @param {import("@astrojs/markdown-remark").RemarkPlugins} plugins
+ * @returns {import("@astrojs/markdown-remark").RemarkPlugins}
+ */
+function withDocsPath(plugins = []) {
+  return [
+    () => (_, file) => {
+      file.data.realPath = file.path;
+      file.path = DOCS_PATH;
+    },
+    ...plugins,
+    () => (_, file) => {
+      file.path = /** @type {string} */ (file.data.realPath);
+    },
+  ];
+}
+
 /**
  * `astro-md-2` only reads the legacy top-level markdown plugin lists,
  * so pass it the processor's plugins (incl. Starlight's expressive-code).
@@ -42,7 +67,11 @@ function markdownComponentIntegration() {
           ...options,
           config: {
             ...options.config,
-            markdown: { ...markdown, ...processor?.options },
+            markdown: {
+              ...markdown,
+              ...processor?.options,
+              remarkPlugins: withDocsPath(processor?.options.remarkPlugins),
+            },
           },
         });
       },
@@ -50,7 +79,6 @@ function markdownComponentIntegration() {
   };
 }
 
-// https://astro.build/config
 export default defineConfig({
   site: "https://ironb.ar",
   integrations: [
