@@ -1,0 +1,46 @@
+---
+title: Ironbar
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+Ironbar is a customisable and feature-rich GTK4 bar for Wayland compositors,
+designed to support anything from a lightweight bar to a full desktop panel with ease.
+
+## Features
+
+- First-class support for Sway and Hyprland, and partial support for Niri
+- Fully themeable with hot-loaded CSS
+- Popups to show rich content
+- A range of modules which integrate with native desktop libraries
+- Ability to create custom widgets, run scripts and embed dynamic content
+- An embedded Lua API to extend functionality entirely in-process
+- Easy to configure anything from a single bar across all monitors, to multiple different unique bars per monitor
+- Support for multiple config languages, with config hot-reloading
+
+---
+
+Ironbar was born out of my [frustrations with existing alternatives](https://github.com/JakeStanger/ironbar/issues/965#issuecomment-2868780449):
+I wanted an experience similar to that of a full desktop panel,
+and I wanted that without requiring a lot of configuration for the end-user.
+The project strives to stay true to these key philosophies:
+
+- **Easy to configure**: The config schema should be as intuitive and as standardized as possible.
+  Each module should work the same way on every compositor with no additional configuration.
+- **A middle-ground**: Ironbar should provide more customization and a richer UI than a light-weight bar,
+  but should not strive to step on the toes of full custom shell solutions.
+- **Multithreaded async design**: Scripts should run in the background.
+  If one module or service blocks or crashes, the rest of the bar should continue to run smoothly.
+
+---
+
+This website offers comprehensive document on all features of Ironbar,
+and all of their configuration options.
+
+Use one of the links below or select a page from the sidebar to get started.
+
+<CardGrid>
+    <LinkCard title='Install Ironbar' href='/configuration/installation' />
+    <LinkCard title='Configuration guide' href='/configuration/getting-started' />
+    <LinkCard title='Modules' href='/modules' />
+</CardGrid>
