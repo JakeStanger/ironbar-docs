@@ -7,6 +7,8 @@ The site uses Astro and the Starlight documentation framework.
 Documentation is pulled from the `docs` folder in the main repo, 
 hydrated and fed type information from the published Ironbar JSON schema.
 
+Overrides and additional pages can be placed in the standard `src/content/docs` folder.
+
 Currently, the Corn language highlighting is checked into the repo.
 Future versions will pull this in externally.
 

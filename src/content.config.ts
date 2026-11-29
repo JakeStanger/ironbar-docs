@@ -10,7 +10,8 @@ import type { DataEntry } from "astro/content/config";
 import type { ContentEntryType } from "astro";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
-import { MASTER } from "./links.ts";
+import { docsLoader } from "@astrojs/starlight/loaders";
+import { MASTER, pagePath } from "./links.ts";
 import siteConfig from "./config.ts";
 
 interface FilesRequest {
@@ -68,6 +69,16 @@ const ignoredFiles = siteConfig.loader.ignored_files;
 /** Where pages fetched from the Ironbar repo are written to disk. */
 const REMOTE_CACHE_DIR = path.join(...siteConfig.loader.cache_dir.split("/"));
 
+type DataStore = LoaderContext["store"];
+
+/**
+ * Checks whether an entry was created from the Ironbar repo,
+ * rather than by Starlight's loader from `src/content/docs`.
+ */
+function isRemoteEntry(entry: ReturnType<DataStore["get"]>): boolean {
+  return !!entry?.filePath?.startsWith(REMOTE_CACHE_DIR);
+}
+
 function isFile(obj: GitHubFile | GitHubDirectory): obj is GitHubFile {
   return !!(obj as GitHubFile).id;
 }
@@ -104,6 +115,10 @@ async function getFilesRecursive(
         .replaceAll(" ", "-");
 
       visitedIds.add(id);
+
+      // pages in `src/content/docs` take precedence
+      const existing = context.store.get(id);
+      if (existing && !isRemoteEntry(existing)) continue;
 
       context.logger.debug(obj.path + " | " + id);
 
@@ -253,6 +268,9 @@ async function getVersions(context: LoaderContext): Promise<string[]> {
 }
 
 function ironbarDocsLoader(): Loader {
+  // use default loader to include content from this repo
+  const baseLoader = docsLoader();
+
   if (!import.meta.env.GITHUB_TOKEN) {
     throw new Error("Missing GITHUB_TOKEN");
   }
@@ -260,6 +278,20 @@ function ironbarDocsLoader(): Loader {
   return {
     name: "ironbar-docs-loader",
     load: async (context) => {
+      // Starlight's loader deletes every entry it did not load itself,
+      // which includes the remote pages.
+      // Those are cleaned up below instead.
+      await baseLoader.load({
+        ...context,
+        store: {
+          ...context.store,
+          delete: (key) => {
+            if (!isRemoteEntry(context.store.get(key)))
+              context.store.delete(key);
+          },
+        },
+      });
+
       const versions = await getVersions(context);
 
       let visitedIds = new Set<string>();
@@ -287,10 +319,10 @@ function ironbarDocsLoader(): Loader {
         );
       }
 
-      // handle deleted files
+      // handle deleted files.
+      // local pages are handled by Starlight's loader.
       for (const key of context.store.keys()) {
-        context.logger.info(key);
-        if (!visitedIds.has(key)) {
+        if (isRemoteEntry(context.store.get(key)) && !visitedIds.has(key)) {
           context.store.delete(key);
         }
       }

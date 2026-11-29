@@ -132,7 +132,10 @@ async function addSidebar(context: APIContext, version: string) {
   try {
     docs = await getCollection(
       "docs",
-      (doc) => (doc.data as Record<string, any>).version === version,
+      // local pages from `src/content/docs` have no version,
+      // and only apply to the latest docs.
+      (doc) =>
+        ((doc.data as Record<string, any>).version ?? MASTER) === version,
     );
   } catch {
     console.error("docs catalog not initialized");
