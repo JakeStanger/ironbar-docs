@@ -1,0 +1,47 @@
+---
+import { getCollection } from 'astro:content';
+
+/** Lists the system services each module depends on. */
+
+const modules = (
+  await getCollection(
+    'docs',
+    (doc) =>
+      doc.id.startsWith('modules/') &&
+      !doc.id.includes('/widgets/') &&
+      !!doc.data.required_services?.length,
+  )
+).sort((a, b) => a.data.title.localeCompare(b.data.title));
+---
+
+{
+  modules.length ? (
+    <table>
+      <thead>
+        <tr>
+          <th>Module</th>
+          <th>Required services</th>
+        </tr>
+      </thead>
+      <tbody>
+        {modules.map((doc) => (
+          <tr>
+            <td>
+              <a href={`/${doc.id}`}>{doc.data.title}</a>
+            </td>
+            <td>
+              {doc.data.required_services!.map((service, i) => (
+                <>
+                  {i > 0 && ', '}
+                  <code>{service}</code>
+                </>
+              ))}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  ) : (
+    <p>No modules have service requirements.</p>
+  )
+}

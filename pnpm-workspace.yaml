@@ -1,3 +1,21 @@
+allowBuilds:
+  esbuild: true
+  sharp: true
+  workerd: true
+minimumReleaseAgeExclude:
+  - '@astrojs/cloudflare@13.5.5 || 14.4.9'
+  - miniflare@4.20260526.0 || 5.20261118.0-beta
+  - wrangler@4.95.0 || 4.165.0
+  - '@expressive-code/plugin-frames@0.44.4'
+  - '@cloudflare/kv-asset-handler@0.5.1'
+  - '@cloudflare/workerd-darwin-64@1.20261118.1'
+  - '@cloudflare/workerd-darwin-arm64@1.20261118.1'
+  - '@cloudflare/workerd-linux-64@1.20261118.1'
+  - '@cloudflare/workerd-linux-arm64@1.20261118.1'
+  - '@cloudflare/workerd-windows-64@1.20261118.1'
+  - '@cloudflare/workers-utils@0.55.0'
+  - workerd@1.20261118.1
+  - '@astrojs/markdown-remark@7.3.10'
 onlyBuiltDependencies:
   - esbuild
   - sharp

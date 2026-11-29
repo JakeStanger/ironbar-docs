@@ -1,0 +1,46 @@
+---
+import AnchorHeading from '@astrojs/starlight/components/AnchorHeading.astro';
+import { getCollection } from 'astro:content';
+
+const docs = await getCollection('docs', d => d.id.startsWith("modules/"));
+
+const native = docs.filter(d => !d.id.includes("/custom/"));
+const custom = docs.filter(d => d.id.includes("/custom/") && !d.id.includes('/widgets/'));
+
+---
+
+<table>
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>Description</th>
+    </tr>
+  </thead>
+  <tbody>
+    {native.map(doc => (
+      <tr>
+        <td><a href={`/${doc.id}`}>{doc.data.title}</a></td>
+        <td>{doc.data.description}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+<AnchorHeading id="custom" level={2}>Custom</AnchorHeading>
+
+<table>
+  <thead>
+  <tr>
+    <th>Name</th>
+    <th>Description</th>
+  </tr>
+  </thead>
+  <tbody>
+    {custom.map(doc => (
+      <tr>
+        <td><a href={`/${doc.id}`}>{doc.data.title}</a></td>
+        <td>{doc.data.description}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>

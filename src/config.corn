@@ -1,0 +1,134 @@
+// Site configuration: where the docs come from, and settings and lookup tables
+// used when loading and rendering them.
+// This is parsed and validated by `src/config.ts`.
+{
+    // The Ironbar repository, which the docs, versions and changelog come from
+    repo = {
+        owner = "JakeStanger"
+        name = "ironbar"
+        // the ref to fetch the master docs from.
+        // TODO: change to `master` once the Starlight docs are merged.
+        master_docs_ref = "docs/starlight"
+        // the old GitHub wiki. links into it are rewritten to the matching page.
+        wiki_url = "https://github.com/JakeStanger/ironbar/wiki"
+    }
+
+    // Which versions of the docs are built
+    versions = {
+        // the version built from the latest commit, also used in its URLs
+        master = "master"
+        // how many of the latest release tags to build, alongside master
+        release_count = 5
+    }
+
+    // External data fetched at build time
+    urls = {
+        github_graphql = "https://api.github.com/graphql"
+        // where the published JSON schemas are hosted
+        schema_host = "https://f.ironb.ar"
+        // compositor support for each Wayland protocol, from the wayland-protocols-table project
+        protocol_support = "https://raw.githubusercontent.com/AbsurdlySuspicious/wayland-protocols-table/refs/heads/master/generated/data_last.json"
+    }
+
+    // Fetching and loading the docs from the Ironbar repo
+    loader = {
+        // repo paths which are not pages
+        ignored_files = [ "docs/_Sidebar.md" ]
+        // where pages fetched from the repo are written to disk, relative to the project root
+        cache_dir = "node_modules/.cache/collections"
+    }
+
+    // Reading the Ironbar JSON schema
+    schema = {
+        // type names derived from page names which don't match the real type name
+        type_aliases = {
+            SysinfoModule = "SysInfoModule"
+            'Sys-InfoModule' = "SysInfoModule"
+            'Network-ManagerModule' = "NetworkManagerModule"
+            'Network-managerModule' = "NetworkManagerModule"
+        }
+
+        // defaults to show instead of the schema's,
+        // for properties whose real default depends on the system
+        default_overrides = {
+            locale = "$LC_TIME | $LANG | 'POSIX'"
+            justify = "'left'"
+            orientation = "'horizontal'"
+            music_dir = "$HOME/Music"
+        }
+
+        // properties of these types link to their definition in the module-level options,
+        // rather than documenting them in full
+        common_types = [ "TruncateMode" "MarqueeMode" "ScriptInput" ]
+
+        // properties of these types are not documented in full where they are used.
+        // common types are also ignored.
+        ignored_types = [
+            "BarConfig"
+            "ModuleConfig"
+            "WidgetConfig"
+            // tray
+            "TrayClickAction"
+            // network manager
+            "DeviceType"
+        ]
+    }
+
+    // Rendering pages
+    markdown = {
+        // heading ID for the generated profiles section on module pages.
+        // not prefixed with the block's ID prefix, so it is the same on every page.
+        profiles_id = "profiles"
+
+        // GitHub alert types, mapped to Starlight `<Aside>` props
+        asides = {
+            NOTE = { type = "note" }
+            TIP = { type = "tip" }
+            IMPORTANT = { type = "note" title = "Important" }
+            WARNING = { type = "caution" }
+            CAUTION = { type = "danger" }
+        }
+
+        // where property heading badges link to, relative to the version being viewed
+        badge_links = {
+            dynamic_string = "/dynamic-content/dynamic-values#dynamic-string"
+            arrays = "/guides/documentation#arrays"
+            enums = "/guides/documentation#enums"
+        }
+    }
+
+    // Resolving links between versions
+    links = {
+        // pages which were renamed between versions, by the last segment of their path.
+        // each maps to the names to try in the other version, in order.
+        page_aliases = {
+            'gtk3-to-gtk4' = [ "gtk4" ]
+            gtk4 = [ "gtk3-to-gtk4" ]
+
+            // the configuration guide was split into several pages
+            'getting-started' = [ "configuration-guide" ]
+            installation = [ "configuration-guide" ]
+            'top-level-options' = [ "configuration-guide" ]
+            'bar-level-options' = [ "configuration-guide" ]
+            'module-level-options' = [ "configuration-guide" ]
+            'configuration-guide' = [ "getting-started" ]
+
+            // the example config page only exists in some versions
+            config = [ "configuration-guide" ]
+            image = [ "images" ]
+        }
+
+        // links to sections which only ever existed in the wiki, or moved to another page,
+        // as `page#section`. only used if the linked page does not exist.
+        section_aliases = {
+            'module-level-options#layout' = "configuration-guide#32-module-level-options"
+        }
+
+        // folders which do not exist in some versions,
+        // mapped to the name of the page which documented their contents there instead
+        folder_fallbacks = {
+            // before widgets had their own pages, they were documented on the Custom page
+            'modules/custom/widgets' = "custom"
+        }
+    }
+}

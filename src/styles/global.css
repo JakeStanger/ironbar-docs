@@ -9,3 +9,7 @@
 code:not(h1 code):not(h2 code):not(h3 code):not(h4 code):not(h5 code):not(h6 code), .code span {
     font-family: JetbrainsNF, monospace;
 }
+
+table + table {
+    margin-top: 2.0em;
+}

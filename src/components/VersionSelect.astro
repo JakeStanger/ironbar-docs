@@ -1,11 +1,13 @@
 ---
 import { Icon } from '@astrojs/starlight/components';
-import { getCollection } from 'astro:content';
+import { getVersions, getVersionUrls } from '../versions.ts';
 
 const { version } = Astro.locals;
 
-const versions = await getCollection('schema')
-  .then(data => data.map(v => v.id));
+const versions = await getVersions();
+
+// the equivalent of this page in each version, worked out at build time
+const urls = await getVersionUrls(Astro.locals.starlightRoute.id, version);
 ---
 
 <style>
@@ -69,38 +71,28 @@ const versions = await getCollection('schema')
 <div>
     <label>
       <span class="sr-only">Select version</span>
-        <select id="version-select" value={version} autocomplete="off">
+        <select class="version-select" value={version} autocomplete="off">
           {versions.map(v => <option>{v}</option>)}
         </select>
       <Icon name="down-caret" class="icon caret-icon" />
     </label>
 </div>
 
-<script is:inline define:vars={{currentVersion: version}}>
-  function setupVersionSelect() {
-    const versionSelect = document.querySelector('#version-select');
-
-    if(!versionSelect) {
-      console.error('failed to locate version select dropdown');
-      return;
-    }
-
+<script is:inline define:vars={{currentVersion: version, urls}}>
+  function setupVersionSelect(versionSelect) {
     versionSelect.value = currentVersion;
 
     versionSelect.addEventListener('change', (event) => {
-      const versionSlug = event.target.value;
-      const currentPath = window.location.pathname;
-      const parts = currentPath.split('/').filter(p => p);
+      const target = urls[event.target.value];
+      if (!target) return;
 
-      const isPrevVersion = currentVersion !== "master";
-
-      if((!versionSlug || versionSlug === "master") && isPrevVersion) {
-          window.location.pathname = parts.slice(1).join('/');
-      } else {
-        window.location.pathname = [versionSlug, ...parts.slice(isPrevVersion ? 1 : 0)].join('/');
-      }
+      // the section only exists if this is the same page
+      const hash = target.exact ? window.location.hash : '';
+      window.location.href = target.url + hash;
     });
   }
 
-  setupVersionSelect();
+  // header rendered twice (desktop/mobile) so need to process both
+  const versionSelect = document.querySelectorAll('.version-select');
+  versionSelect.forEach(setupVersionSelect);
 </script>

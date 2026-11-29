@@ -1,21 +1,20 @@
 ---
-import { getCollection } from "astro:content";
+import { getStableVersion, getVersionUrls, MASTER } from '../versions.ts';
+
 const { version } = Astro.locals;
+const route = Astro.locals.starlightRoute;
 
-const versions = await getCollection('schema')
-  .then(data => data.map(v => v.id));
+const stableVersion = await getStableVersion();
 
-const stableVersion = versions[1];
-
-const isGitVersion = version === "master";
+const isGitVersion = version === MASTER;
 const isPrevVersion = !isGitVersion && version !== stableVersion;
 
-const returnUrl = `/${stableVersion}/` + Astro.url.pathname
-  .split('/')
-  .filter(p => p)
-  .slice(isGitVersion ? 0 : 1)
-  .join('/');
+// the 404 page has no equivalent to link to
+const isNotFound = route.id === '404';
 
+const returnUrl = stableVersion
+  ? (await getVersionUrls(route.id, version))[stableVersion].url
+  : '/';
 ---
 
 <style>
@@ -30,13 +29,13 @@ const returnUrl = `/${stableVersion}/` + Astro.url.pathname
   }
 </style>
 
-{isGitVersion && (
+{!isNotFound && isGitVersion && (
   <div class="banner">
     You are viewing documentation for the latest commit. Click <a href={returnUrl}>here</a> to view the latest stable version.
   </div>
   )}
 
-{isPrevVersion && (
+{!isNotFound && isPrevVersion && (
   <div class="banner">
     You are viewing documentation for an older version. Click <a href={returnUrl}>here</a> to view the latest stable version.
   </div>

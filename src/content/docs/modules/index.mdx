@@ -1,0 +1,27 @@
+---
+title: Modules
+---
+import ModulesTable from '@components/ModulesTable.astro'
+import CompatibilityMatrix from '@components/CompatibilityMatrix.astro'
+import RequiredServices from '@components/RequiredServices.astro'
+
+Ironbar has a large number of modules covering a number of systems and use-cases.
+A summary of each of them is presented below, with more information available on each page.
+
+<ModulesTable />
+
+## Compatibility
+
+Some modules only work on certain compositors,
+or depend on Wayland protocols your compositor may not support.
+See each module's page for its full requirements.
+
+Modules not listed below will work on any compositor.
+
+<CompatibilityMatrix />
+
+### Services
+
+Some modules require external services to be installed and running.
+
+<RequiredServices />

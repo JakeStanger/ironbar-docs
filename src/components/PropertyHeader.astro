@@ -1,0 +1,93 @@
+---
+import AnchorHeading from "@astrojs/starlight/components/AnchorHeading.astro";
+import { type HeaderDepth, link, PROFILES_ID } from "../utils.ts";
+import { Badge } from "@astrojs/starlight/components";
+import config from "../config.ts";
+
+type Props = {
+  depth: HeaderDepth;
+  index?: number;
+  id: string;
+  name: string;
+
+  required: boolean;
+  isEnum: boolean;
+  isArray: boolean;
+  profileSupported: boolean;
+  isDynamicString: boolean;
+};
+
+const {
+  depth,
+  index,
+  id,
+  name,
+  required,
+  isEnum,
+  isArray,
+  profileSupported,
+  isDynamicString
+} = Astro.props as Props;
+
+const hasRightBadges = required || isEnum || profileSupported || isDynamicString;
+
+const badgeLinks = config.markdown.badge_links;
+const LINKS = {
+  DynamicString: link(badgeLinks.dynamic_string, Astro.locals.version),
+  // the module page's own profiles section, which links to the guide
+  Profiles: `#${PROFILES_ID}`,
+  Arrays: link(badgeLinks.arrays, Astro.locals.version),
+  Enums: link(badgeLinks.enums, Astro.locals.version)
+}
+
+// `AnchorHeading` builds its screen reader label from the heading's HTML, escaping it again,
+// so any entity in the name is read out literally (eg `&quot;`).
+// Quotes don't need escaping in text, so only escape what must be.
+// Names containing `<` or `>`, such as `profiles.<name>.when`, are still affected.
+const nameHtml = name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+---
+
+{/* badges sit outside the heading, so they are not part of its text or anchor label */}
+<div class="property-heading">
+  {index !== undefined && (
+    <Badge text={(index + 1).toString()} variant="caution" size="small" />
+  )}
+
+  <AnchorHeading class="property-header" level={Math.min(depth, 6) as HeaderDepth} id={id}>
+    <code set:html={nameHtml} />
+  </AnchorHeading>
+
+  {hasRightBadges && (
+    <span class="badges">
+      {required && <Badge text="Required" variant="danger" />}
+      {isEnum && <a href={LINKS.Enums}><Badge text="Enum" /></a>}
+      {isArray && <a href={LINKS.Arrays}><Badge text="Array" /></a>}
+      {profileSupported && <a href={LINKS.Profiles}><Badge text="Profile" variant="success" /></a>}
+      {isDynamicString && <a href={LINKS.DynamicString}><Badge text="Dynamic string" variant="tip" /></a>}
+    </span>
+  )}
+</div>
+
+<style>
+  .property-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25em 0.4em;
+    margin-top: 1.5em;
+  }
+
+  .property-heading > :global(.sl-heading-wrapper) {
+    margin-top: 0;
+  }
+
+  .badges {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.2em;
+  }
+
+  .badges a {
+    display: contents;
+  }
+</style>

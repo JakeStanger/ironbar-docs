@@ -1,16 +1,17 @@
-// @ts-check
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import starlightChangelogs, {
   makeChangelogsSidebarLinks,
 } from "starlight-changelogs";
-// import starlightLinksValidator from "starlight-links-validator";
-import markdownIntegration from "@astropub/md";
+import markdownIntegration from "astro-md-2";
 import remarkDirective from "remark-directive";
-import astroStarlightRemarkAsides from "astro-starlight-remark-asides";
+import { unified } from "@astrojs/markdown-remark";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import cloudflare from "@astrojs/cloudflare";
+import remarkGemoji from "remark-gemoji";
+import rehypeExternalLinks from "rehype-external-links";
 
 const grammar = JSON.parse(
   fs.readFileSync("./src/assets/corn.tmLanguage.json", "utf8"),
@@ -27,22 +28,70 @@ const corn = {
   ...grammar,
 };
 
-// https://astro.build/config
+// Starlight only processes markdown inside the docs directory.
+// The file does not need to exist.
+const DOCS_PATH = fileURLToPath(
+  new URL("./src/content/docs/schema.md", import.meta.url),
+);
+
+/**
+ * `astro-md-2` uses its own module's path for the file,
+ * so use a docs path while Starlight renders asides.
+ * @param {import("@astrojs/markdown-remark").RemarkPlugins} plugins
+ * @returns {import("@astrojs/markdown-remark").RemarkPlugins}
+ */
+function withDocsPath(plugins = []) {
+  return [
+    () => (_, file) => {
+      file.data.realPath = file.path;
+      file.path = DOCS_PATH;
+    },
+    ...plugins,
+    () => (_, file) => {
+      file.path = /** @type {string} */ (file.data.realPath);
+    },
+  ];
+}
+
+/**
+ * `astro-md-2` only reads the legacy top-level markdown plugin lists,
+ * so pass it the processor's plugins (incl. Starlight's expressive-code).
+ * @returns {import("astro").AstroIntegration}
+ */
+function markdownComponentIntegration() {
+  const integration = markdownIntegration();
+  return {
+    ...integration,
+    hooks: {
+      "astro:config:done": (options) => {
+        const { processor, ...markdown } = options.config.markdown;
+        integration.hooks["astro:config:done"]?.({
+          ...options,
+          config: {
+            ...options.config,
+            markdown: {
+              ...markdown,
+              ...processor?.options,
+              remarkPlugins: withDocsPath(processor?.options.remarkPlugins),
+            },
+          },
+        });
+      },
+    },
+  };
+}
+
 export default defineConfig({
   site: "https://ironb.ar",
   integrations: [
-    markdownIntegration(),
     starlight({
-      plugins: [
-        // starlightLinksValidator(),
-        // starlightVersions({ versions: [{ slug: "0.19.0" }] }),
-        starlightChangelogs(),
-      ],
+      plugins: [starlightChangelogs()],
       routeMiddleware: "./src/routeMiddleware.ts",
       title: "Ironbar",
       description:
         "Documentation site for Ironbar - a GTK4 bar for Wayland compositors",
       credits: true,
+      defaultLocale: 'en',
       social: [
         {
           icon: "github",
@@ -50,6 +99,7 @@ export default defineConfig({
           href: "https://github.com/jakestanger/ironbar",
         },
       ],
+      pagination: true,
       editLink: {
         baseUrl: "https://github.com/jakestanger/ironbar/edit/master",
       },
@@ -79,14 +129,30 @@ export default defineConfig({
       },
       customCss: ["./src/styles/global.css"],
     }),
+    markdownComponentIntegration(),
   ],
 
   markdown: {
-    remarkPlugins: [remarkDirective, astroStarlightRemarkAsides],
+    processor: unified({
+      remarkPlugins: [remarkDirective, remarkGemoji],
+      rehypePlugins: [
+        [
+          rehypeExternalLinks,
+          {
+            target: "_blank",
+            rel: ["noopener", "noreferrer"],
+            content: { type: "text", value: "\uD83D\uDD17" },
+          },
+        ],
+      ],
+    }),
     shikiConfig: {
       langs: [corn],
     },
   },
 
-  adapter: cloudflare({ imageService: "compile" }),
+  adapter: cloudflare({
+    imageService: "compile",
+    prerenderEnvironment: "node",
+  }),
 });
