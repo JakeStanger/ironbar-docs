@@ -27,10 +27,15 @@ type RustDocRoot = Parameters<typeof rustDocProcessor.stringify>[0];
  *
  * Headings in the main markdown are nested under `depth`,
  * and GitHub alerts are converted into Starlight asides.
+ *
+ * @param markdown the rustdoc description or page to split.
+ * @param depth the header depth to nest headings in the main markdown.
+ * @param context identifies the description in warnings, eg the property's heading ID.
  */
 export function processRustDocMarkdown(
   markdown: string | undefined,
   depth: HeaderDepth,
+  context?: string,
 ): RustDocMarkdownResult {
   const result = {
     markdown: "",
@@ -47,6 +52,8 @@ export function processRustDocMarkdown(
     .join("\n");
 
   const tree = rustDocProcessor.parse(markdown);
+
+  validateJsonBlocks(tree, context);
 
   const markdownNodes: Node[] = [];
   const exampleText: string[] = [];
@@ -150,6 +157,22 @@ function transformRustDocNode(node: Node, depth: HeaderDepth): Node {
   }
 
   return node;
+}
+
+/** Warns about any `json` code blocks which do not contain valid JSON. */
+function validateJsonBlocks(tree: Node, context = "<unknown>") {
+  visit(tree, "code", (node) => {
+    const code = node as Code;
+    if (code.lang !== "json") return;
+
+    try {
+      JSON.parse(code.value as string);
+    } catch (err) {
+      console.error(
+        `Invalid JSON example in '${context}': ${(err as Error).message}`,
+      );
+    }
+  });
 }
 
 /** Gets the original source text for a node. */
