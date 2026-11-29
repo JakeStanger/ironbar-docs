@@ -11,7 +11,7 @@ import type { ContentEntryType } from "astro";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { docsLoader } from "@astrojs/starlight/loaders";
-import { MASTER, pagePath } from "./links.ts";
+import { checkWikiLink, MASTER, pagePath } from "./links.ts";
 import siteConfig from "./config.ts";
 
 interface FilesRequest {
@@ -92,11 +92,45 @@ function isErrorResponse(
   );
 }
 
+/**
+ * Gets the ID for a page from its path in the repo,
+ * eg `docs/guides/Styling guide.md` -> `guides/styling-guide`.
+ */
+function getDocId(repoPath: string, version: string): string {
+  const prefixed = version === MASTER ? repoPath : `${version}/${repoPath}`;
+
+  return (
+    prefixed
+      .toLowerCase()
+      .replace("docs/", "")
+      .replace("home.md", "index.md")
+      .replace(/\.md$/, "")
+      // match Starlight, which serves `foo/index` at `foo`
+      .replace(/\/index$/, "")
+      .replaceAll(" ", "-")
+  );
+}
+
+/** Gets the path of every page in a docs directory, within its version. */
+function getPagePaths(directory: GitHubDirectory, version: string): string[] {
+  return (directory.entries ?? []).flatMap((obj) => {
+    if (!isFile(obj.object)) return getPagePaths(obj.object, version);
+    if (!obj.name.endsWith(".md") || ignoredFiles.includes(obj.path)) return [];
+
+    return [pagePath(getDocId(obj.path, version), version)];
+  });
+}
+
+/**
+ * Loads every page in a docs directory into the store.
+ * @param pages every page path in the version, used to resolve links.
+ */
 async function getFilesRecursive(
   directory: GitHubDirectory,
   version: string,
   context: LoaderContext,
   visitedIds: Set<string>,
+  pages: string[],
 ) {
   if (!directory.entries) return;
 
@@ -111,15 +145,10 @@ async function getFilesRecursive(
       if (!obj.name.endsWith(".md")) continue;
       if (ignoredFiles.includes(obj.path)) continue;
 
-      if (version !== "master") obj.path = `${version}/${obj.path}`;
+      const id = getDocId(obj.path, version);
+      if (version !== MASTER) obj.path = `${version}/${obj.path}`;
 
-      const id = obj.path
-        .toLowerCase()
-        .replace("docs/", "")
-        .replace("home.md", "index.md")
-        .replace(/\.md$/, "")
-        .replaceAll(" ", "-");
-
+      if (visitedIds.has(id)) continue;
       visitedIds.add(id);
 
       // pages in `src/content/docs` take precedence
@@ -137,11 +166,20 @@ async function getFilesRecursive(
       if (typeName in aliases)
         typeName = aliases[typeName as keyof typeof aliases];
 
+      const currentPath = pagePath(id, version);
+
       const content = await processPage(
         obj.object.text,
         title,
         typeName,
         context.logger,
+        // versioned docs are frozen, so can only be fixed here
+        (url) =>
+          checkWikiLink(url, pages, version, currentPath, {
+            rewrite: version !== MASTER,
+            warn: (message) => context.logger.warn(message),
+            source: `'${id}'`,
+          }),
       );
 
       const mdString = content.markdown;
@@ -208,7 +246,9 @@ async function getFilesRecursive(
       // as `store.set` skips this when it does.
       // this avoids `UnknownContentCollectionError`.
       if (!updated) context.store.addModuleImport(filePath);
-    } else await getFilesRecursive(obj.object, version, context, visitedIds);
+    } else {
+      await getFilesRecursive(obj.object, version, context, visitedIds, pages);
+    }
   }
 }
 
@@ -364,6 +404,12 @@ function ironbarDocsLoader(): Loader {
         },
       });
 
+      // pages from `src/content/docs`, which only exist on master
+      const localPages = context.store
+        .keys()
+        .filter((key) => !isRemoteEntry(context.store.get(key)))
+        .map((key) => pagePath(key, MASTER));
+
       const versions = await getVersions(context);
 
       let visitedIds = new Set<string>();
@@ -373,7 +419,11 @@ function ironbarDocsLoader(): Loader {
 
         if (!directory) continue;
 
-        await getFilesRecursive(directory, version, context, visitedIds);
+        // all pages must be known up front to resolve links between them
+        const pages = getPagePaths(directory, version);
+        if (version === MASTER) pages.push(...localPages);
+
+        await getFilesRecursive(directory, version, context, visitedIds, pages);
       }
 
       // handle deleted files.

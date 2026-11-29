@@ -1,5 +1,5 @@
 import { getCollection } from "astro:content";
-import { findPage, MASTER, pagePath, pageUrl } from "./links.ts";
+import { checkWikiLink, findPage, MASTER, pagePath, pageUrl } from "./links.ts";
 
 export { MASTER, pagePath, pageUrl };
 
@@ -63,6 +63,37 @@ export async function resolvePage(
 /** Gets every page path in a version. */
 export async function getPages(version: string): Promise<string[]> {
   return (await getPageIndex()).get(version) ?? [];
+}
+
+/** Warnings already logged, as the same description can render on many pages. */
+const loggedWarnings = new Set<string>();
+
+/**
+ * Gets a function which warns about wiki-style links in schema descriptions on a page.
+ * Links are left as-is: schema descriptions only render on master,
+ * so they should be fixed in the doc comments instead.
+ * @param routeId the Starlight route ID of the page.
+ * @param version the version of the page.
+ */
+export async function getLinkChecker(
+  routeId: string,
+  version: string,
+): Promise<(url: string) => string> {
+  const pages = await getPages(version);
+  const currentPath = pagePath(routeId, version);
+
+  const warn = (message: string) => {
+    if (loggedWarnings.has(message)) return;
+    loggedWarnings.add(message);
+    console.warn(message);
+  };
+
+  return (url) =>
+    checkWikiLink(url, pages, version, currentPath, {
+      rewrite: false,
+      warn,
+      source: `a schema description on '${routeId}'`,
+    });
 }
 
 /**

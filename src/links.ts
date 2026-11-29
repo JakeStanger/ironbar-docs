@@ -3,8 +3,11 @@ import config from "./config.ts";
 /** The version built from the latest commit. */
 export const MASTER = config.versions.master;
 
+const WIKI_URL = config.repo.wiki_url;
+
 // see `links` in `config.corn`
 const PAGE_ALIASES = config.links.page_aliases;
+const SECTION_ALIASES = config.links.section_aliases;
 const FOLDER_FALLBACKS = config.links.folder_fallbacks;
 
 /**
@@ -84,5 +87,135 @@ export function findPage(
         sharedSegments(b, context) - sharedSegments(a, context) ||
         a.length - b.length,
     )[0];
+  }
+}
+
+export type LinkResult =
+  /** Not a link to another page by name, so it is left as-is. */
+  | { kind: "ignored" }
+  | { kind: "resolved"; url: string }
+  | { kind: "unresolved" };
+
+/**
+ * Resolves a wiki-style link,
+ * which names a page as the flat GitHub wiki did, eg `(styling-guide)`.
+ *
+ * Handles relative links with no folder or file extension,
+ * and links into the old wiki.
+ *
+ * @param href the link's URL.
+ * @param pages every page path in the version.
+ * @param version the version the link is in.
+ * @param currentPath the path of the page containing the link,
+ *  used to pick between pages with the same name.
+ */
+export function resolveWikiLink(
+  href: string,
+  pages: string[],
+  version: string,
+  currentPath: string,
+): LinkResult {
+  let target = href;
+
+  if (target.startsWith(WIKI_URL)) {
+    target = target.slice(WIKI_URL.length).replace(/^\//, "");
+    // the wiki's home page
+    if (!target || target.startsWith("#")) target = `home${target}`;
+  } else if (
+    /^[a-z][a-z\d+.-]*:/i.test(target) ||
+    /^[/#.?]/.test(target) ||
+    !target
+  ) {
+    return { kind: "ignored" };
+  }
+
+  const [rawName, rawSection] = target.split("#", 2);
+
+  let name: string;
+  try {
+    name = decodeURIComponent(rawName);
+  } catch {
+    return { kind: "ignored" };
+  }
+
+  // nested paths and files are not wiki page names
+  if (name.includes("/") || /\.[a-z\d]+$/i.test(name)) {
+    return { kind: "ignored" };
+  }
+
+  name = name.trim().toLowerCase().replaceAll(" ", "-");
+  let section = rawSection?.toLowerCase();
+
+  if (name === "home") return resolved(version, "", section);
+
+  const options = { context: currentPath };
+
+  let page = findPage(pages, name, { ...options, useAliases: false });
+
+  if (page === undefined && section) {
+    const alias = SECTION_ALIASES[`${name}#${section}`];
+    if (alias) {
+      const [aliasName, aliasSection] = alias.split("#");
+      page = findPage(pages, aliasName, options);
+      section = aliasSection;
+    }
+  }
+
+  page ??= findPage(pages, name, options);
+
+  return page === undefined
+    ? { kind: "unresolved" }
+    : resolved(version, page, section);
+}
+
+function resolved(
+  version: string,
+  path: string,
+  section: string | undefined,
+): LinkResult {
+  return {
+    kind: "resolved",
+    url: pageUrl(version, path) + (section ? `#${section}` : ""),
+  };
+}
+
+/**
+ * Checks a link for wiki-style references, eg `(styling-guide)`.
+ *
+ * Where the source can still be fixed (master), the link is left as-is
+ * and a warning names the URL it should use.
+ * Otherwise, the link is rewritten.
+ *
+ * @param url the link's URL.
+ * @param pages every page path in the version.
+ * @param version the version the link is in.
+ * @param currentPath the path of the page containing the link.
+ * @param options.rewrite whether to rewrite resolved links, rather than warn about them.
+ * @param options.warn called with a message for each link needing attention.
+ * @param options.source describes where the link is, for warnings.
+ * @returns the URL to use.
+ */
+export function checkWikiLink(
+  url: string,
+  pages: string[],
+  version: string,
+  currentPath: string,
+  options: { rewrite: boolean; warn: (message: string) => void; source: string },
+): string {
+  const result = resolveWikiLink(url, pages, version, currentPath);
+
+  switch (result.kind) {
+    case "ignored":
+      return url;
+    case "unresolved":
+      options.warn(`Unresolved wiki-style link '${url}' in ${options.source}`);
+      return url;
+    case "resolved":
+      if (options.rewrite) return result.url;
+
+      options.warn(
+        `Wiki-style link '${url}' in ${options.source} should be '${result.url}'`,
+      );
+      return url;
   }
 }

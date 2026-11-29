@@ -31,11 +31,14 @@ type RustDocRoot = Parameters<typeof rustDocProcessor.stringify>[0];
  * @param markdown the rustdoc description or page to split.
  * @param depth the header depth to nest headings in the main markdown.
  * @param context identifies the description in warnings, eg the property's heading ID.
+ * @param rewriteLink called with the URL of each link, returning the URL to use.
+ *   Used to check for wiki-style links.
  */
 export function processRustDocMarkdown(
   markdown: string | undefined,
   depth: HeaderDepth,
   context?: string,
+  rewriteLink?: (url: string) => string,
 ): RustDocMarkdownResult {
   const result = {
     markdown: "",
@@ -54,6 +57,13 @@ export function processRustDocMarkdown(
   const tree = rustDocProcessor.parse(markdown);
 
   validateJsonBlocks(tree, context);
+
+  if (rewriteLink) {
+    visit(tree, ["link", "definition"], (node) => {
+      const link = node as Link;
+      link.url = rewriteLink(link.url);
+    });
+  }
 
   const markdownNodes: Node[] = [];
   const exampleText: string[] = [];
@@ -289,6 +299,10 @@ type Code = Literal & {
   lang: string;
 };
 
+type Link = Parent & {
+  url: string;
+};
+
 type JsxElementAttribute = {
   type: "mdxJsxAttribute";
   name: string;
@@ -317,11 +331,20 @@ function isLiteral(node: Node): node is Literal {
   return (node as Literal).value !== undefined;
 }
 
+/**
+ * @param markdown the rustdoc description or page to split.
+ * @param title the title of the page.
+ * @param typeName the associated type name this page is rendering.
+ * @param logger the build logger.
+ * @param rewriteLink called with the URL of each link on the page, returning the URL to use.
+ *   Used to check for, and resolve, wiki-style links.
+ */
 export async function processPage(
   markdown: string,
   title: string,
   typeName: string,
   logger: AstroIntegrationLogger,
+  rewriteLink?: (url: string) => string,
 ): Promise<PageMarkdownResult> {
   const preHandlers = [fixupLinks, fixupEncoding];
   const postHandlers = [addHeader(title), fixupHeadings];
@@ -517,6 +540,14 @@ export async function processPage(
             };
 
             return replace(index!, parent, configBlock);
+          }
+          case "link":
+          case "definition": {
+            if (rewriteLink) {
+              const link = node as Link;
+              link.url = rewriteLink(link.url);
+            }
+            break;
           }
         }
       });
