@@ -621,6 +621,7 @@ export const collections = {
         provider: "github",
         owner: siteConfig.repo.owner,
         repo: siteConfig.repo.name,
+        token: import.meta.env.GITHUB_TOKEN,
       },
     ]),
   }),
