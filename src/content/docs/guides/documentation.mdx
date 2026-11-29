@@ -1,0 +1,99 @@
+---
+title: Reading the documentation
+---
+import { Badge } from '@astrojs/starlight/components';
+import ConfigBlock from '@components/ConfigBlock.astro';
+
+This page explains how configuration options are laid out across the documentation,
+and what the various labels next to each option mean.
+
+## Versions
+
+The documentation is available for each release of Ironbar, as well as the latest development version.
+Use the version selector to switch between them.
+Make sure you are reading the documentation for the version you have installed,
+as options may have been added, changed or removed since.
+
+## Configuration formats
+
+Ironbar supports several configuration formats.
+Examples are written in Corn, with tabs to view the equivalent JSON, YAML and TOML.
+
+<ConfigBlock corn={`{
+  \tend = [ { type = "clock" format = "%H:%M" } ]
+}`} />
+
+See [Getting started](/configuration/getting-started) for more on choosing a format.
+
+## Properties
+
+Each option is shown as a heading containing its name.
+Below it is a description, followed by its type and default value where relevant.
+
+- **Type** describes what kind of value the option accepts, such as `string`, `integer` or `boolean`.
+  Hovering over the type may show more detail.
+- **Default** is the value used when the option is not set.
+  A default of `None` means the option is unset unless you provide a value.
+
+Options which take an object list their **object keys** in a collapsible section beneath them.
+
+Some options link to a common type, such as truncation settings.
+These are shared between many modules, and documented once on the
+[module-level options](/configuration/module-level-options) page.
+
+### Labels
+
+Labels next to an option's name give extra information about it:
+
+| Label | Meaning |
+| ----- | ------- |
+| <Badge text="Required" variant="danger" /> | The option must be set.  |
+| <Badge text="Enum" /> | The option accepts a fixed set of values, or multiple formats. See [enums](#enums). |
+| <Badge text="Array" /> | The option accepts a list of values. See [arrays](#arrays). |
+| <Badge text="Profile" variant="success" /> | The option can be set per-[profile](/configuration/profiles). |
+| <Badge text="Dynamic string" variant="tip" /> | The option supports [dynamic values](/dynamic-content/dynamic-values#dynamic-string), which update automatically. |
+
+## Arrays
+
+An option marked <Badge text="Array" /> accepts a list of values, rather than a single one.
+The documented type is the type of each item in the list.
+
+For example, an option which accepts an array of strings could be set as follows:
+
+<ConfigBlock corn={`{
+  \ticons = [ "firefox" "kitty" "code" ]
+}`} />
+
+Where an array accepts objects, the keys of each object are documented beneath the option.
+
+:::note
+In some cases, a value will be denoted as an array using `[]`, e.g `string[]`.
+:::
+
+## Enums
+
+An option marked <Badge text="Enum" /> denotes one of two things:
+
+- It accepts one of a fixed set of string values (`'top' | 'bottom' | 'left' | 'right'`)
+- It accepts one of multiple formats, called variants.
+  The variants are listed beneath the option, each numbered with a badge such as <Badge text="1" variant="caution" size="small" />.
+
+Most enums are a set of strings, where you pick one:
+
+<ConfigBlock corn={`{
+  \torientation = "vertical"
+}`} />
+
+Some variants are objects instead, which allow extra settings for that variant.
+These are usually identified by a `type` key, shown in the variant's heading as `{ type = "..." }`.
+The variant's other keys are documented beneath it.
+
+<ConfigBlock corn={`{
+  \tmode = { type = "example" size = 10 }
+}`} />
+
+## Compatibility
+
+Some modules only work on certain compositors, or depend on system services.
+These requirements are noted at the top of each module's page,
+and summarised on the [modules](/modules#compatibility) page.
