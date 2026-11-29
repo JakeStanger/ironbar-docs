@@ -1,5 +1,5 @@
 import { defineCollection } from "astro:content";
-import { docsSchema } from "@astrojs/starlight/schema";
+import { docsSchema, i18nSchema } from "@astrojs/starlight/schema";
 import { z } from "astro/zod";
 import { changelogsLoader } from "starlight-changelogs/loader";
 import type { Loader, LoaderContext } from "astro/loaders";
@@ -11,7 +11,7 @@ import type { DataEntry } from "astro/content/config";
 import type { ContentEntryType } from "astro";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
-import { docsLoader } from "@astrojs/starlight/loaders";
+import { docsLoader, i18nLoader } from "@astrojs/starlight/loaders";
 import { checkWikiLink, MASTER, pagePath } from "./links.ts";
 import siteConfig from "./config.ts";
 
@@ -596,6 +596,8 @@ export const collections = {
       }),
     }),
   }),
+  // Starlight always reads this for UI string overrides, and warns if it is not defined
+  i18n: defineCollection({ loader: i18nLoader(), schema: i18nSchema() }),
   schema: defineCollection({ loader: schemaLoader() }),
   protocols: defineCollection({
     loader: protocolsLoader(),

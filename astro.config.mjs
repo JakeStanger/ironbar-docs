@@ -91,6 +91,7 @@ export default defineConfig({
       description:
         "Documentation site for Ironbar - a GTK4 bar for Wayland compositors",
       credits: true,
+      defaultLocale: 'en',
       social: [
         {
           icon: "github",
