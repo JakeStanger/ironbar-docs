@@ -8,6 +8,7 @@ import { type HeaderDepth, MAX_HEADER_DEPTH } from "./utils.ts";
 import type { SchemaData } from "./schema.ts";
 import config from "./config.ts";
 import type { AstroIntegrationLogger } from "astro";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 type ParserMode = "markdown" | "exampleText" | "styling";
 
@@ -190,21 +191,83 @@ function source(markdown: string, node: Node): string {
   return markdown.slice(node.position?.start.offset, node.position?.end.offset);
 }
 
-function header(title: string): string {
-  return `
----
-title: ${title}
----
-
+const IMPORTS = `
 import AnchorHeading from '@astrojs/starlight/components/AnchorHeading.astro';
 import { Aside } from '@astrojs/starlight/components';
 import PropertiesDisplay from "@components/PropertiesDisplay.astro";
 import ConfigBlock from "@components/ConfigBlock.astro";
 `;
+
+/**
+ * Finds the frontmatter block at the very start of a document.
+ * Returns its raw YAML, and the offset at which the body begins.
+ */
+function findFrontmatter(
+  markdown: string,
+): { yaml: string; bodyStart: number } | undefined {
+  const lines = markdown.split("\n");
+  const isDelimiter = (line: string) => line.trimEnd() === "---";
+
+  if (!isDelimiter(lines[0])) return;
+
+  const end = lines.findIndex((line, i) => i > 0 && isDelimiter(line));
+  if (end === -1) return;
+
+  const header = lines.slice(0, end + 1).join("\n");
+
+  return {
+    yaml: lines.slice(1, end).join("\n"),
+    // skip the newline after the closing delimiter
+    bodyStart: header.length + 1,
+  };
 }
 
-function addHeader(title: string): (markdown: string) => string {
-  return (markdown) => header(title) + "\n" + markdown;
+/**
+ * Splits a document into its parsed frontmatter and the remaining body.
+ * If there is no frontmatter, an empty object is returned.
+ */
+function splitFrontmatter(markdown: string): {
+  frontmatter: Record<string, unknown>;
+  body: string;
+} {
+  const block = findFrontmatter(markdown);
+  if (!block) return { frontmatter: {}, body: markdown };
+
+  const parsed = parseYaml(block.yaml) ?? {};
+  if (typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Frontmatter must be a YAML mapping");
+  }
+
+  return {
+    frontmatter: parsed as Record<string, unknown>,
+    body: markdown.slice(block.bodyStart),
+  };
+}
+
+/**
+ * Adds a frontmatter block to the start of the document.
+ * The generated title is used unless the source frontmatter sets its own.
+ */
+function addFrontmatter(
+  title: string,
+  frontmatter: Record<string, unknown>,
+): (markdown: string) => string {
+  const merged = { title, ...frontmatter };
+  const block = `---\n${stringifyYaml(merged).trimEnd()}\n---\n`;
+
+  return (markdown) => block + markdown;
+}
+
+/**
+ * Adds the component imports used by generated MDX.
+ * These are placed after any frontmatter, as that must come first.
+ */
+function addImports(markdown: string): string {
+  const bodyStart = findFrontmatter(markdown)?.bodyStart ?? 0;
+
+  return (
+    markdown.slice(0, bodyStart) + IMPORTS + "\n" + markdown.slice(bodyStart)
+  );
 }
 
 function fixupLinks(markdown: string): string {
@@ -346,8 +409,16 @@ export async function processPage(
   logger: AstroIntegrationLogger,
   rewriteLink?: (url: string) => string,
 ): Promise<PageMarkdownResult> {
+  // frontmatter must be removed before parsing,
+  // as remark would otherwise treat it as a break/heading.
+  const { frontmatter, body } = splitFrontmatter(markdown);
+
   const preHandlers = [fixupLinks, fixupEncoding];
-  const postHandlers = [addHeader(title), fixupHeadings];
+  const postHandlers = [
+    addFrontmatter(title, frontmatter),
+    addImports,
+    fixupHeadings,
+  ];
 
   const headerMap: HeaderMap = [];
   const propertyBlocks: PropertyBlock[] = [];
@@ -355,7 +426,7 @@ export async function processPage(
   // so a page-scoped slugger de-duplicates IDs the same way GitHub does.
   const slugger = new GithubSlugger();
 
-  markdown = preHandlers.reduce((md, func) => func(md), markdown);
+  markdown = preHandlers.reduce((md, func) => func(md), body);
 
   // top-level property IDs are just the property name, eg `#format`.
   // where a page has several blocks, these may collide,
