@@ -10,6 +10,7 @@ import type { DataEntry } from "astro/content/config";
 import type { ContentEntryType } from "astro";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
+import { MASTER } from "./links.ts";
 import siteConfig from "./config.ts";
 
 interface FilesRequest {
@@ -161,7 +162,7 @@ async function getFilesRecursive(
       parsedData.headerMap = content.headerMap;
       parsedData.propertyBlocks = content.propertyBlocks;
 
-      if (version !== "master") {
+      if (version !== MASTER) {
         parsedData.pagefind = false;
         parsedData.editUrl = false;
       }
@@ -248,7 +249,7 @@ async function getVersions(context: LoaderContext): Promise<string[]> {
   // latest first
   versions.reverse();
 
-  return ["master", ...versions];
+  return [MASTER, ...versions];
 }
 
 function ironbarDocsLoader(): Loader {
@@ -308,7 +309,7 @@ function schemaLoader(): Loader {
       const schemas: SchemaData[] = await Promise.all(
         versions.map(async (tag) => {
           // allow loading from file for easier debugging
-          if (import.meta.env.IRONBAR_SCHEMA_FILE && tag === "master") {
+          if (import.meta.env.IRONBAR_SCHEMA_FILE && tag === MASTER) {
             const file = readFileSync(
               import.meta.env.IRONBAR_SCHEMA_FILE,
               "utf-8",
@@ -328,9 +329,9 @@ function schemaLoader(): Loader {
             };
           }
 
-          const file = tag === "master" ? "schema.json" : `schema-${tag}.json`;
+          const file = tag === MASTER ? "schema.json" : `schema-${tag}.json`;
           const ipcFile =
-            tag === "master" ? "schema-ipc.json" : `schema-ipc-${tag}.json`;
+            tag === MASTER ? "schema-ipc.json" : `schema-ipc-${tag}.json`;
 
           const url = `${siteConfig.urls.schema_host}/${file}`;
           const ipcUrl = `${siteConfig.urls.schema_host}/${ipcFile}`;

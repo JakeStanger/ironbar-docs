@@ -19,6 +19,7 @@ import type {
 // @ts-ignore
 import type { TocItem } from "@astrojs/starlight/utils/generateToC.ts";
 import type { HeaderMap, PropertyBlock } from "./markdown.ts";
+import { MASTER } from "./links.ts";
 
 type Tree = { [key: string | symbol]: Tree };
 const titleKey = Symbol("title");
@@ -234,7 +235,7 @@ export const onRequest = defineRouteMiddleware(async (context) => {
 
   const maybeVersion = parts[0];
   const isPrevVersion = /^v\d/.test(maybeVersion);
-  const version = isPrevVersion ? maybeVersion : "master";
+  const version = isPrevVersion ? maybeVersion : MASTER;
 
   await addTocItems(context, version);
 
