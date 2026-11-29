@@ -1,5 +1,6 @@
 import { defineCollection } from "astro:content";
 import { docsSchema } from "@astrojs/starlight/schema";
+import { z } from "astro/zod";
 import { changelogsLoader } from "starlight-changelogs/loader";
 import type { Loader, LoaderContext } from "astro/loaders";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -526,10 +527,80 @@ function schemaLoader(): Loader {
   };
 }
 
+const PROTOCOLS_URL = siteConfig.urls.protocol_support;
+
+const protocolSupportSchema = z.object({
+  compositors: z.array(z.object({ id: z.string(), name: z.string() })),
+  protocols: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      supportSum: z
+        .record(z.string(), z.enum(["full", "partial"]))
+        .nullish()
+        .transform((support) => support ?? {}),
+    }),
+  ),
+});
+
+/**
+ * Loads which compositors support each Wayland protocol
+ * from the `wayland-protocols-table` project:
+ *
+ * <https://absurdlysuspicious.github.io/wayland-protocols-table/>
+ *
+ * This is stored as a single `data` entry.
+ * If the fetch fails, the previously stored data is kept.
+ */
+function protocolsLoader(): Loader {
+  return {
+    name: "wayland-protocols-loader",
+    load: async (context) => {
+      let json: unknown;
+      try {
+        const res = await fetch(PROTOCOLS_URL, {
+          headers: { accept: "application/json" },
+        });
+        if (!res.ok) throw new Error(`[${res.status}]`);
+
+        json = await res.json();
+      } catch (err) {
+        context.logger.error(
+          `Failed to load protocol support data: ${(err as Error).message}`,
+        );
+        return;
+      }
+
+      const data = await context.parseData({
+        id: "data",
+        data: json as Record<string, unknown>,
+      });
+
+      context.store.set({
+        id: "data",
+        data,
+        digest: context.generateDigest(data),
+      });
+    },
+  };
+}
+
 export const collections = {
-  docs: defineCollection({ loader: ironbarDocsLoader(), schema: docsSchema() }),
+  docs: defineCollection({
+    loader: ironbarDocsLoader(),
+    schema: docsSchema({
+      extend: z.object({
+        required_compositors: z.array(z.string()).optional(),
+        required_protocols: z.array(z.string()).optional(),
+        required_services: z.array(z.string()).optional(),
+      }),
+    }),
+  }),
   schema: defineCollection({ loader: schemaLoader() }),
-  // versions: defineCollection({ loader: docsVersionsLoader() }),
+  protocols: defineCollection({
+    loader: protocolsLoader(),
+    schema: protocolSupportSchema,
+  }),
   changelogs: defineCollection({
     loader: changelogsLoader([
       {

@@ -1,0 +1,143 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import { getCollection, getEntry } from 'astro:content';
+
+/**
+ * Shows which compositors each module works on,
+ * based on its `required_compositors` and `required_protocols`.
+ * Details of the requirements are on each module's page.
+ */
+
+// widgets are not modules, so cannot be placed on the bar directly.
+const modules = (
+  await getCollection(
+    'docs',
+    (doc) =>
+      doc.id.startsWith('modules/') &&
+      !doc.id.includes('/widgets/') &&
+      !!(
+        doc.data.required_compositors?.length ||
+        doc.data.required_protocols?.length
+      ),
+  )
+)
+  .sort((a, b) => a.data.title.localeCompare(b.data.title))
+  .map((doc) => ({
+    href: `/${doc.id}`,
+    title: doc.data.title,
+    compositors: doc.data.required_compositors,
+    protocols: doc.data.required_protocols ?? [],
+  }));
+
+const data = (await getEntry('protocols', 'data'))?.data;
+
+/**
+ * Normalises a protocol ID to the name used in frontmatter,
+ * eg `wlr-data-control-unstable-v1` -> `wlr_data_control`.
+ */
+const protocolName = (id: string) =>
+  id.replace(/-(unstable-)?v\d+$/, '').replaceAll('-', '_');
+
+const protocols = new Map(
+  data?.protocols.map((protocol) => [protocolName(protocol.id), protocol]),
+);
+
+for (const name of new Set(modules.flatMap((module) => module.protocols))) {
+  if (data && !protocols.has(name)) {
+    console.warn(`No support data found for protocol '${name}'`);
+  }
+}
+
+/**
+ * Checks whether a module works on a compositor.
+ * Partial protocol support is not counted, as the module may not work.
+ */
+const isCompatible = (module: (typeof modules)[number], compositor: string) =>
+  (!module.compositors || module.compositors.includes(compositor)) &&
+  module.protocols.every(
+    (name) => protocols.get(name)?.supportSum[compositor] === 'full',
+  );
+
+// only show compositors which can run at least one module
+const compositors = (data?.compositors ?? [])
+  .filter((compositor) =>
+    modules.some((module) => isCompatible(module, compositor.id)),
+  )
+  .sort((a, b) => a.name.localeCompare(b.name));
+---
+
+{
+  !modules.length ? (
+    <p>All modules are compatible with all compositors.</p>
+  ) : !compositors.length ? (
+    <p>Compatibility data is currently unavailable.</p>
+  ) : (
+    <div class="matrix">
+      <table>
+        <thead>
+          <tr>
+            <th>Module</th>
+            {compositors.map((compositor) => (
+              <th>{compositor.name}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {modules.map((module) => (
+            <tr>
+              <td>
+                <a href={module.href}>{module.title}</a>
+              </td>
+              {compositors.map((compositor) =>
+                isCompatible(module, compositor.id) ? (
+                  <td class="yes">
+                    <Icon name="approve-check" label="Compatible" />
+                  </td>
+                ) : (
+                  <td class="no">
+                    <Icon name="close" label="Not compatible" />
+                  </td>
+                ),
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+<p class="attribution">
+  Protocol support data from{' '}
+  <a target="_blank" href="https://github.com/AbsurdlySuspicious/wayland-protocols-table">
+    wayland-protocols-table</a
+  >.
+</p>
+
+<style>
+  .matrix {
+    overflow-x: auto;
+  }
+
+  th:not(:first-child),
+  td:not(:first-child) {
+    text-align: center;
+  }
+
+  .yes {
+    color: var(--sl-color-green);
+  }
+
+  .no {
+    color: var(--sl-color-red);
+  }
+
+  td :global(svg) {
+    display: inline-block;
+  }
+
+  .attribution {
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+</style>
