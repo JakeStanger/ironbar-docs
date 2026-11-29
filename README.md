@@ -22,6 +22,12 @@ rather than pulling the remote schema.
 The `GITHUB_TOKEN` environment variable must be set.
 This does not require any special permissions.
 
+## Configuration
+
+Site settings live in `src/config.corn`.
+This includes various options controlling how the site is built,
+and various aliasing/link mapping options.
+
 ## Documentation parsing
 
 Documentation is converted from the plain Markdown format into a rich MDX format

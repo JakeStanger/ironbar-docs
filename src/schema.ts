@@ -1,3 +1,5 @@
+import config from "./config.ts";
+
 export type SchemaData = {
   config: Schema;
   ipc?: Schema;
@@ -56,20 +58,17 @@ export interface ResolvedReference {
   definition: Definition;
 }
 
-export const aliases: Record<string, Type> = {
-  SysinfoModule: "SysInfoModule",
-  "Sys-InfoModule": "SysInfoModule",
-  "Network-ManagerModule": "NetworkManagerModule",
-  "Network-managerModule": "NetworkManagerModule",
-};
+/** Type names derived from page names which don't match the real type name. */
+export const aliases: Record<string, Type> = config.schema.type_aliases;
 
+/** Defaults to show instead of the schema's. */
 export const baseOverrides: Partial<Definition> = {
-  properties: {
-    locale: { default: "$LC_TIME | $LANG | 'POSIX'" },
-    justify: { default: "'left'" },
-    orientation: { default: "'horizontal'" },
-    music_dir: { default: "$HOME/Music" },
-  },
+  properties: Object.fromEntries(
+    Object.entries(config.schema.default_overrides).map(([key, value]) => [
+      key,
+      { default: value },
+    ]),
+  ),
 };
 
 export function commonModuleProperties(schema: Schema) {

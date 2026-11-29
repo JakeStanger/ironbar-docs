@@ -6,6 +6,7 @@ import type { Node, Parent, Literal } from "unist";
 import remarkDirective from "remark-directive";
 import { type HeaderDepth, MAX_HEADER_DEPTH } from "./utils.ts";
 import type { SchemaData } from "./schema.ts";
+import config from "./config.ts";
 import type { AstroIntegrationLogger } from "astro";
 
 type ParserMode = "markdown" | "exampleText" | "styling";
@@ -286,13 +287,7 @@ type JsxElement = Parent & {
 };
 
 /** Map between GH alert types and Starlight `<Aside>` props */
-const ASIDE_MAP: Record<string, { type: string; title?: string }> = {
-  NOTE: { type: "note" },
-  TIP: { type: "tip" },
-  IMPORTANT: { type: "note", title: "Important" },
-  WARNING: { type: "caution" },
-  CAUTION: { type: "danger" },
-};
+const ASIDE_MAP = config.markdown.asides;
 
 function isParent(node: Node): node is Parent {
   return !!(node as Parent).children;

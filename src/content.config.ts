@@ -10,6 +10,7 @@ import type { DataEntry } from "astro/content/config";
 import type { ContentEntryType } from "astro";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
+import siteConfig from "./config.ts";
 
 interface FilesRequest {
   owner: string;
@@ -61,7 +62,10 @@ interface GithubRefs {
   }[];
 }
 
-const ignoredFiles = ["docs/_Sidebar.md"];
+const ignoredFiles = siteConfig.loader.ignored_files;
+
+/** Where pages fetched from the Ironbar repo are written to disk. */
+const REMOTE_CACHE_DIR = path.join(...siteConfig.loader.cache_dir.split("/"));
 
 function isFile(obj: GitHubFile | GitHubDirectory): obj is GitHubFile {
   return !!(obj as GitHubFile).id;
@@ -120,12 +124,7 @@ async function getFilesRecursive(
 
       const mdString = content.markdown;
 
-      const filePath = path.join(
-        "node_modules",
-        ".cache",
-        "collections",
-        obj.path + "x",
-      );
+      const filePath = path.join(REMOTE_CACHE_DIR, obj.path + "x");
 
       // anything added to the entry data must be included here,
       // otherwise cached entries will be reused with stale data.
@@ -195,7 +194,7 @@ async function getGraphqlData<TReq, TRes>(
   queryFile: string,
   variables: TReq,
 ): Promise<TRes | undefined> {
-  const ENDPOINT = "https://api.github.com/graphql";
+  const ENDPOINT = siteConfig.urls.github_graphql;
 
   if (!import.meta.env.GITHUB_TOKEN) {
     throw new Error("Missing GITHUB_TOKEN");
@@ -236,9 +235,9 @@ async function getVersions(context: LoaderContext): Promise<string[]> {
     TagsRequest,
     { repository: { refs: GithubRefs } }
   >(context, "tags", {
-    owner: "JakeStanger",
-    name: "ironbar",
-    top: 5,
+    owner: siteConfig.repo.owner,
+    name: siteConfig.repo.name,
+    top: siteConfig.versions.release_count,
   }).then((r) => r?.repository.refs.nodes.map((n) => n.name));
 
   if (!versions) {
@@ -333,8 +332,8 @@ function schemaLoader(): Loader {
           const ipcFile =
             tag === "master" ? "schema-ipc.json" : `schema-ipc-${tag}.json`;
 
-          const url = `https://f.ironb.ar/${file}`;
-          const ipcUrl = `https://f.ironb.ar/${ipcFile}`;
+          const url = `${siteConfig.urls.schema_host}/${file}`;
+          const ipcUrl = `${siteConfig.urls.schema_host}/${ipcFile}`;
 
           const configRes = await fetch(url, {
             headers: { accept: "application/json" },
@@ -397,8 +396,8 @@ export const collections = {
       {
         base: "changelog",
         provider: "github",
-        owner: "JakeStanger",
-        repo: "ironbar",
+        owner: siteConfig.repo.owner,
+        repo: siteConfig.repo.name,
       },
     ]),
   }),
