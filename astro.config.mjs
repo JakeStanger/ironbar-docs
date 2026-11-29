@@ -10,6 +10,8 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import cloudflare from "@astrojs/cloudflare";
+import remarkGemoji from "remark-gemoji";
+import rehypeExternalLinks from "rehype-external-links";
 
 const grammar = JSON.parse(
   fs.readFileSync("./src/assets/corn.tmLanguage.json", "utf8"),
@@ -131,7 +133,17 @@ export default defineConfig({
 
   markdown: {
     processor: unified({
-      remarkPlugins: [remarkDirective],
+      remarkPlugins: [remarkDirective, remarkGemoji],
+      rehypePlugins: [
+        [
+          rehypeExternalLinks,
+          {
+            target: "_blank",
+            rel: ["noopener", "noreferrer"],
+            content: { type: "text", value: "\uD83D\uDD17" },
+          },
+        ],
+      ],
     }),
     shikiConfig: {
       langs: [corn],
