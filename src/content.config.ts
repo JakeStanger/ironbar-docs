@@ -500,9 +500,8 @@ function schemaLoader(): Loader {
           if (ipcRes.ok) {
             ipc = await ipcRes.json();
           } else {
-            const body = await ipcRes.text().catch(() => "<unreadable body>");
             context.logger.error(
-              `Failed to load ipc schema for ${tag}: [${ipcRes.status}] ${body}`,
+              `Failed to load ipc schema for ${tag}: [${ipcRes.status}]`,
             );
           }
 
