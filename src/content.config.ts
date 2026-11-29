@@ -100,6 +100,12 @@ async function getFilesRecursive(
 ) {
   if (!directory.entries) return;
 
+  const order = [];
+  const orderFile = directory.entries.find((obj) => obj.name === ".order");
+  if (orderFile && isFile(orderFile.object)) {
+    order.push(...orderFile.object.text.split("\n"));
+  }
+
   for (const obj of directory.entries) {
     if (isFile(obj.object)) {
       if (!obj.name.endsWith(".md")) continue;
@@ -176,6 +182,7 @@ async function getFilesRecursive(
       parsedData.version = version;
       parsedData.headerMap = content.headerMap;
       parsedData.propertyBlocks = content.propertyBlocks;
+      parsedData.order = order.indexOf(title) + 1 || Number.MAX_SAFE_INTEGER;
 
       if (version !== MASTER) {
         parsedData.pagefind = false;
@@ -286,7 +293,7 @@ async function readDirectory(
     if (entry.isDirectory()) {
       const object = await readDirectory(diskPath, objPath);
       entries.push({ name, path: objPath, object });
-    } else if (name.endsWith(".md")) {
+    } else if (name.endsWith(".md") || name === ".order") {
       const text = await readFile(diskPath, "utf-8");
       entries.push({
         name,

@@ -23,6 +23,53 @@ import { MASTER } from "./links.ts";
 
 type Tree = { [key: string | symbol]: Tree };
 const titleKey = Symbol("title");
+const orderKey = Symbol("order");
+
+/** The name of a group's landing page. */
+const INDEX = "index";
+
+/** Gets the order of a node. Groups have no order, so sort last. */
+function getOrder(tree: Tree): number {
+  if (!isLeaf(tree)) return Number.MAX_SAFE_INTEGER;
+  return (tree[orderKey] as unknown as number) ?? Number.MAX_SAFE_INTEGER;
+}
+
+const isLeaf = (tree: Tree) => Object.keys(tree).length === 0;
+
+const groupLabel = (name: string) => capitalise(name.replace("-", " "));
+
+/**
+ * Gets the sidebar label for a node.
+ * Index pages without a proper title are named after their group.
+ */
+const getLabel = (name: string, tree: Tree) => {
+  const title = tree[titleKey] as unknown as string | undefined;
+
+  if (isLeaf(tree)) return title!;
+  if (!title || title.toLowerCase() === INDEX) return groupLabel(name);
+  return title;
+};
+
+/**
+ * Gets the keys of the tree's child nodes, sorted by their `.order` position.
+ *
+ * If `fallback` is set, unordered nodes are sorted links first, then alphabetically.
+ * Otherwise, they are left in their existing order.
+ */
+function sortKeys(tree: Tree, fallback = false): string[] {
+  return Object.keys(tree).sort((a, b) => {
+    const diff = getOrder(tree[a]) - getOrder(tree[b]);
+    if (diff !== 0 || !fallback) return diff;
+
+    const aLeaf = isLeaf(tree[a]);
+    const bLeaf = isLeaf(tree[b]);
+    if (aLeaf !== bLeaf) return aLeaf ? -1 : 1;
+
+    const label = (key: string) =>
+      isLeaf(tree[key]) ? getLabel(key, tree[key]) : groupLabel(key);
+    return label(a).localeCompare(label(b));
+  });
+}
 
 function addBaseItems(headerMap: HeaderMap): TocItem[] {
   return headerMap.map((node) => ({
@@ -143,34 +190,113 @@ async function addSidebar(context: APIContext, version: string) {
   }
 
   const tree: Tree = {};
-  docs
-    .filter((doc) => doc.data.title !== "Home")
-    .map((doc) => ({ id: doc.id, title: doc.data.title }))
-    .forEach(({ id, title }) =>
-      id
-        .split("/")
-        .filter((p) => p !== version)
-        .reduce(
-          (obj, key, i, arr) =>
-            (obj[key] =
-              obj[key] || (i === arr.length - 1 ? { [titleKey]: title } : {})),
-          tree,
-        ),
-    );
+  for (const doc of docs) {
+    const parts = doc.id.split("/").filter((p) => p !== version);
+
+    // index pages belong to the group node itself.
+    // both loaders already drop `index` from IDs, except at the root.
+    if (parts.at(-1) === INDEX) parts.pop();
+
+    // the root index is the home page, which is not in the sidebar
+    if (!parts.length) continue;
+
+    let node = tree;
+    for (const part of parts) node = node[part] ??= {};
+
+    node[titleKey] = doc.data.title as unknown as Tree;
+    node[orderKey] = (doc.data as Record<string, any>).order;
+  }
 
   let currentPath = context.url.pathname;
   if (currentPath.endsWith("/")) {
     currentPath = currentPath.slice(0, currentPath.length - 1);
   }
 
-  const sidebar = context.locals.starlightRoute.sidebar;
+  const route = context.locals.starlightRoute;
+  const sidebar = route.sidebar;
   const versionHistory = sidebar.pop();
 
-  for (const node of Object.keys(tree)) {
-    addSidebarItem(node, tree[node], sidebar, version, currentPath);
+  const docsSidebar: SidebarEntry[] = [];
+  for (const node of sortKeys(tree)) {
+    addSidebarItem(node, tree[node], docsSidebar, version, currentPath);
   }
 
+  sidebar.push(...docsSidebar);
   if (versionHistory) sidebar.push(versionHistory);
+
+  // Starlight computes pagination before middleware runs,
+  // so it does not know about the generated entries.
+  // Version history is deliberately excluded.
+  route.pagination = getPagination(
+    docsSidebar,
+    route.entry.data as PaginationConfig,
+  );
+}
+
+type LinkConfig = boolean | string | { link?: string; label?: string };
+type PaginationConfig = { prev?: LinkConfig; next?: LinkConfig };
+
+function flattenSidebar(sidebar: SidebarEntry[]): SidebarLink[] {
+  return sidebar.flatMap((entry: SidebarEntry) =>
+    entry.type === "group" ? flattenSidebar(entry.entries) : [entry],
+  );
+}
+
+/**
+ * Gets the previous/next links for the current page,
+ * applying any `prev`/`next` frontmatter overrides.
+ * Mirrors Starlight's `getPrevNextLinks`.
+ */
+function getPagination(
+  sidebar: SidebarEntry[],
+  config: PaginationConfig,
+): { prev: SidebarLink | undefined; next: SidebarLink | undefined } {
+  const entries = flattenSidebar(sidebar);
+  const index = entries.findIndex((entry) => entry.isCurrent);
+
+  return {
+    prev: applyLinkConfig(
+      index > -1 ? entries[index - 1] : undefined,
+      config.prev,
+    ),
+    next: applyLinkConfig(
+      index > -1 ? entries[index + 1] : undefined,
+      config.next,
+    ),
+  };
+}
+
+function applyLinkConfig(
+  link: SidebarLink | undefined,
+  config: LinkConfig | undefined,
+): SidebarLink | undefined {
+  if (config === false) return undefined;
+  if (typeof config === "string") return link && { ...link, label: config };
+
+  if (typeof config === "object") {
+    if (link) {
+      return {
+        ...link,
+        label: config.label ?? link.label,
+        href: config.link ?? link.href,
+        attrs: {},
+      };
+    }
+
+    if (config.link && config.label) {
+      return {
+        type: "link",
+        label: config.label,
+        href: config.link,
+        isCurrent: false,
+        attrs: {},
+        badge: undefined,
+      };
+    }
+  }
+
+  // pagination is enabled globally in `astro.config.mjs`
+  return link;
 }
 
 function addSidebarItem(
@@ -182,53 +308,44 @@ function addSidebarItem(
   path: string[] = [],
 ) {
   if (!tree) return;
-  const isLeafNode = Object.keys(tree).length === 0;
 
-  if (isLeafNode) {
-    const href =
-      "/" +
-      [version !== "master" && version, ...path, name]
-        .filter((p) => p)
-        .join("/")
-        .toLowerCase()
-        .replace(/index$/, "");
+  const href =
+    "/" +
+    [version !== MASTER && version, ...path, name]
+      .filter((p) => p)
+      .join("/")
+      .toLowerCase();
 
-    const entry: SidebarLink = {
-      type: "link",
-      label: tree[titleKey],
-      href,
-      attrs: {},
-      isCurrent: href === currentPath,
-    };
+  const link = (label: string): SidebarLink => ({
+    type: "link",
+    label,
+    href,
+    attrs: {},
+    isCurrent: href === currentPath,
+  });
 
-    sidebar.push(entry);
-  } else {
-    const entry: SidebarGroup = {
-      type: "group",
-      label: capitalise(name.replace("-", " ")),
-      entries: [],
-    };
-
-    for (const node of Object.keys(tree)) {
-      addSidebarItem(node, tree[node], entry.entries, version, currentPath, [
-        ...path,
-        name,
-      ]);
-    }
-
-    entry.entries.sort(
-      (a: SidebarLink | SidebarGroup, b: SidebarLink | SidebarGroup) => {
-        if (a.type === "group" && b.type === "group")
-          return a.label.localeCompare(b.label);
-        if (a.type === "link" && b.type === "link")
-          return a.label.localeCompare(b.label);
-
-        return a.type == "link" ? -1 : 1;
-      },
-    );
-
-    sidebar.push(entry);
+  if (isLeaf(tree)) {
+    sidebar.push(link(getLabel(name, tree)));
+    return;
   }
+
+  const entry: SidebarGroup = {
+    type: "group",
+    label: groupLabel(name),
+    entries: [],
+  };
+
+  // the group's own page (its `index`) is always the first entry
+  if (tree[titleKey]) entry.entries.push(link(getLabel(name, tree)));
+
+  for (const node of sortKeys(tree, true)) {
+    addSidebarItem(node, tree[node], entry.entries, version, currentPath, [
+      ...path,
+      name,
+    ]);
+  }
+
+  sidebar.push(entry);
 }
 
 export const onRequest = defineRouteMiddleware(async (context) => {
