@@ -109,7 +109,7 @@ function transformRustDocNode(node: Node, depth: HeaderDepth): Node {
     if (heading.depth + depth > MAX_HEADER_DEPTH) {
       return {
         type: "paragraph",
-        children: [{ type: "strong", children: heading.children }],
+        children: [{ type: "strong", children: heading.children } as Node],
       } as Parent;
     }
 
@@ -137,7 +137,7 @@ function transformRustDocNode(node: Node, depth: HeaderDepth): Node {
       children.unshift({
         type: "paragraph",
         data: { directiveLabel: true },
-        children: [{ type: "text", value: title }],
+        children: [{ type: "text", value: title } as Node],
       } as Parent);
     }
 
@@ -154,10 +154,7 @@ function transformRustDocNode(node: Node, depth: HeaderDepth): Node {
 
 /** Gets the original source text for a node. */
 function source(markdown: string, node: Node): string {
-  return markdown.slice(
-    node.position?.start.offset,
-    node.position?.end.offset,
-  );
+  return markdown.slice(node.position?.start.offset, node.position?.end.offset);
 }
 
 function header(title: string): string {
@@ -323,7 +320,7 @@ export async function processPage(
     .use(remarkMdx)
     .use(() => (tree) => {
       let currHeader: string;
-      let currHeaderDepth: number;
+      let currHeaderDepth: number = 0;
 
       return visit(tree, (node, index, parent: Parent) => {
         switch (node.type) {
