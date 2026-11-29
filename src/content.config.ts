@@ -159,7 +159,7 @@ async function getFilesRecursive(
 
       const title = obj.name.replace(".md", "");
 
-      const isWidget = obj.path.includes("custom/widgets");
+      const isWidget = obj.path.includes("custom/widgets/");
       const suffix = isWidget ? "Widget" : "Module";
 
       let typeName = `${title}${suffix}` as Type;
