@@ -1,28 +1,53 @@
 name: Deploy
+
 on:
   workflow_dispatch:
+    inputs:
+      ironbar-ref:
+        description: The ironbar branch or tag which triggered the deploy, if any.
+        type: string
+        default: ""
+      ironbar-sha:
+        description: The ironbar commit which triggered the deploy, if any.
+        type: string
+        default: ""
   push:
     branches:
       - master
-  repository_dispatch:
 
+permissions:
+  contents: read
+
+# never cancel a deploy part way through,
+# but skip any queued behind a newer one
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - name: Show trigger
+        if: inputs.ironbar-ref || inputs.ironbar-sha
+        env:
+          SOURCE_REF: ${{ inputs.ironbar-ref }}
+          SOURCE_SHA: ${{ inputs.ironbar-sha }}
+        run: echo "Triggered by ironbar $SOURCE_REF ($SOURCE_SHA)" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
+      - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
         with:
           version: 10
 
-      - run: pnpm install
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
         name: Install Dependencies
 
       - run: pnpm build
@@ -30,9 +55,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build & Deploy Worker
+      - name: Deploy Worker
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: 4.58.0
