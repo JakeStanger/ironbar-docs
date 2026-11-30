@@ -295,6 +295,11 @@ async function getGraphqlData<TReq, TRes>(
 }
 
 async function getVersions(context: LoaderContext): Promise<string[]> {
+  // only `false` disables versions, so production builds include them by default
+  if (import.meta.env.INCLUDE_VERSIONS === "false") {
+    return [MASTER];
+  }
+
   const versions = await getGraphqlData<
     TagsRequest,
     { repository: { refs: GithubRefs } }
@@ -522,6 +527,12 @@ function schemaLoader(): Loader {
             ...schema,
           },
         });
+      }
+
+      // remove versions which are no longer built,
+      // eg old releases, or all of them when `INCLUDE_VERSIONS=false`
+      for (const key of context.store.keys()) {
+        if (!versions.includes(key)) context.store.delete(key);
       }
     },
   };

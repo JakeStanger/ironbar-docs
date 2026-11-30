@@ -29,7 +29,8 @@ const returnUrl = stableVersion
   }
 </style>
 
-{!isNotFound && isGitVersion && (
+{/* without other versions, eg in CI previews, there is no stable version to link to */}
+{!isNotFound && isGitVersion && stableVersion && (
   <div class="banner">
     You are viewing documentation for the latest commit. Click <a href={returnUrl}>here</a> to view the latest stable version.
   </div>

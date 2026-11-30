@@ -24,6 +24,9 @@ rather than pulling the remote schema.
 Similarly, set `IRONBAR_DOCS_DIR=path/to/ironbar/docs` to use local documentation
 for the `master` version, rather than pulling it from GitHub.
 
+Set `INCLUDE_VERSIONS=false` to only build the `master` version.
+This makes builds much faster, and is used for previews of Ironbar pull requests.
+
 The `GITHUB_TOKEN` environment variable must be set.
 This does not require any special permissions.
 
