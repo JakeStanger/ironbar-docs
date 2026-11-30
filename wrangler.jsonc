@@ -12,5 +12,13 @@
 	},
 	"observability": {
 		"enabled": true
-	}
+	},
+	"routes": [
+		{
+			"pattern": "ironb.ar",
+			"custom_domain": true,
+			// also serves previews at `<preview-name>.ironb.ar`
+			"previews_enabled": true
+		}
+	]
 }
