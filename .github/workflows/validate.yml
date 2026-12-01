@@ -40,7 +40,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  IRONBAR_REF: ${{ inputs.ironbar-ref || (github.repository == 'JakeStanger/ironbar' && github.ref) || 'docs/starlight' }}
+  IRONBAR_REF: ${{ inputs.ironbar-ref || (github.repository == 'JakeStanger/ironbar' && github.ref) || 'master' }}
   DOCS_REF: ${{ inputs.docs-ref || (github.repository == 'JakeStanger/ironbar-docs' && github.ref) || 'master' }}
 
   # prefix PRs from main ironbar repo to avoid clashing.
