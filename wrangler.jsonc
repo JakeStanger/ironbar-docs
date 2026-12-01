@@ -16,9 +16,15 @@
 	"routes": [
 		{
 			"pattern": "ironb.ar",
+			"custom_domain": true
+		},
+		{
+			// serves previews at `<preview-name>.preview.ironb.ar`.
+			// kept off the apex so its wildcard doesn't swallow other subdomains (eg `f.ironb.ar`)
+			"pattern": "dev.ironb.ar",
 			"custom_domain": true,
-			// also serves previews at `<preview-name>.ironb.ar`
-			"previews_enabled": true
+			"previews_enabled": true,
+			"enabled": false
 		}
 	]
 }
