@@ -1,4 +1,4 @@
-name: Validate docs
+name: Preview site
 
 # Builds the site against an Ironbar ref, and deploys a preview for pull requests.
 #
@@ -8,12 +8,15 @@ name: Validate docs
 # The caller must pass the Cloudflare secret (eg `secrets: inherit`),
 # grant `pull-requests: write`, and include `closed` in its `pull_request` types
 # so the preview is removed.
+#
+# Pull requests from forks get no secrets, so ironbar deploys their preview afterwards
+# from a `workflow_run`, passing `site-run-id` to deploy that run's site artifact instead of building.
 
 on:
   workflow_dispatch:
     inputs:
       ironbar-ref:
-        description: Ironbar ref to validate.
+        description: Ironbar ref to build against.
         type: string
         default: ""
       docs-ref:
@@ -26,13 +29,28 @@ on:
   workflow_call:
     inputs:
       ironbar-ref:
-        description: Ironbar ref to validate. Defaults to the caller's ref when called from ironbar.
+        description: Ironbar ref to build against. Defaults to the caller's ref when called from ironbar.
         type: string
         default: ""
       docs-ref:
         description: ironbar-docs ref to build with. Defaults to the fallback in `DOCS_REF` below.
         type: string
         default: ""
+      site-run-id:
+        description: | 
+          Deploy the `site` artifact associated with this Docs run ID. 
+          Skips the build if enabled.
+          This is used for cross-runs from the Ironbar main repo only.
+        type: string
+        default: ""
+      pr-number:
+        description: Pull request to preview, with `site-run-id`.
+        type: number
+      pr-closed:
+        description: Whether the PR has been closed. Removes the preview.
+        type: boolean
+        default: false
+
     secrets:
       CLOUDFLARE_API_TOKEN:
         description: Used to deploy previews. Previews are skipped without it.
@@ -44,14 +62,14 @@ env:
   DOCS_REF: ${{ inputs.docs-ref || (github.repository == 'JakeStanger/ironbar-docs' && github.ref) || 'master' }}
 
   # prefix PRs from main ironbar repo to avoid clashing.
-  PREVIEW_NAME: ${{ github.event.repository.name != 'ironbar-docs' && 'ironbar-' || '' }}pr-${{ github.event.pull_request.number }}
+  PREVIEW_NAME: ${{ github.event.repository.name != 'ironbar-docs' && 'ironbar-' || '' }}pr-${{ inputs.pr-number || github.event.pull_request.number }}
   # identifies the preview comment, so it can be updated
   COMMENT_MARKER: "<!-- ironbar-docs-preview -->"
 
 jobs:
   schema:
     name: Generate schema
-    if: github.event.action != 'closed'
+    if: github.event.action != 'closed' && !inputs.site-run-id
     runs-on: ubuntu-latest
     container: ghcr.io/jakestanger/ironbar-build:master
     steps:
@@ -143,23 +161,27 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
 
+    # `build` is skipped when deploying another run's site
     if: >-
-      github.event_name == 'pull_request'
-      && github.event.pull_request.head.repo.full_name == github.repository
+      !cancelled() && !failure() && (
+        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+        || (inputs.site-run-id && !inputs.pr-closed)
+      )
 
     permissions:
+      actions: read
       contents: read
       pull-requests: write
 
     concurrency:
-      group: docs-preview-${{ github.repository }}-${{ github.event.pull_request.number }}
+      group: docs-preview-${{ github.repository }}-${{ inputs.pr-number || github.event.pull_request.number }}
       cancel-in-progress: true
 
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       GH_TOKEN: ${{ github.token }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_NUMBER: ${{ inputs.pr-number || github.event.pull_request.number }}
 
     steps:
       # the docs repo's lockfile pins the wrangler version
@@ -187,6 +209,21 @@ jobs:
         with:
           name: site
           path: site/dist/client
+          run-id: ${{ inputs.site-run-id || github.run_id }}
+          github-token: ${{ github.token }}
+
+      # the artifact's `wrangler.json` may come from a fork, so build an
+      # assets-only config from this checkout's `wrangler.jsonc` instead
+      - name: Write wrangler config
+        working-directory: site
+        run: |
+          rm -f dist/client/wrangler.json
+          node -e '
+            const { main, ...config } = require("wrangler").experimental_readRawConfig({ config: "wrangler.jsonc" }).rawConfig;
+            const { binding, ...assets } = config.assets;
+            config.assets = { ...assets, directory: "dist/client" };
+            require("node:fs").writeFileSync("preview.wrangler.json", JSON.stringify(config));
+          '
 
       - name: Deploy preview
         id: deploy
@@ -195,7 +232,7 @@ jobs:
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
         run: |
           pnpm exec wrangler preview \
-            --config dist/client/wrangler.json \
+            --config preview.wrangler.json \
             --name "$PREVIEW_NAME"
 
           # prefer the ironb.ar URL over workers.dev
@@ -217,7 +254,7 @@ jobs:
             ${{ env.COMMENT_MARKER }}
             📖 Docs preview deployed to ${{ steps.deploy.outputs.url }}
 
-            Built from `${{ github.event.pull_request.head.sha }}`. The preview is removed when this pull request is closed.
+            Built from `${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}`. The preview is removed when this pull request is closed.
         run: |
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
             --jq "map(select(.body | startswith(env.COMMENT_MARKER))) | .[0].id // empty" | head -n 1)
@@ -233,24 +270,24 @@ jobs:
     name: Remove preview
     runs-on: ubuntu-latest
     if: >-
-      github.event_name == 'pull_request'
-      && github.event.action == 'closed'
-      && github.event.pull_request.head.repo.full_name == github.repository
-    
+      (github.event_name == 'pull_request'
+        && github.event.action == 'closed'
+        && github.event.pull_request.head.repo.full_name == github.repository)
+      || inputs.pr-closed
 
     permissions:
       contents: read
       pull-requests: write
 
     concurrency:
-      group: docs-preview-${{ github.repository }}-${{ github.event.pull_request.number }}
+      group: docs-preview-${{ github.repository }}-${{ inputs.pr-number || github.event.pull_request.number }}
       cancel-in-progress: true
 
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       GH_TOKEN: ${{ github.token }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_NUMBER: ${{ inputs.pr-number || github.event.pull_request.number }}
 
     steps:
       # only needed for wrangler. a merged pull request's ref may no longer exist.
