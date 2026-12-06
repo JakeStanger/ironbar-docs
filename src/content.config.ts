@@ -1,7 +1,6 @@
 import { defineCollection } from "astro:content";
 import { docsSchema, i18nSchema } from "@astrojs/starlight/schema";
 import { z } from "astro/zod";
-import { changelogsLoader } from "starlight-changelogs/loader";
 import type { Loader, LoaderContext } from "astro/loaders";
 import { mkdirSync, readFileSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
@@ -617,6 +616,10 @@ export const collections = {
 };
 
 if(import.meta.env.INCLUDE_VERSIONS !== "false") {
+  // imported here as the loader needs the plugin's virtual config,
+  // and the plugin is not loaded when versions are disabled
+  const { changelogsLoader } = await import("starlight-changelogs/loader");
+
   // @ts-ignore
   collections.changelogs = defineCollection({
     loader: changelogsLoader([

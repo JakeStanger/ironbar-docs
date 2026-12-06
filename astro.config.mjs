@@ -81,10 +81,12 @@ function markdownComponentIntegration() {
   };
 }
 
+// `import.meta.env` only holds public variables while the config loads,
+// so read private ones from `process.env`.
 function plugins() {
   const plugins = [];
 
-  if (import.meta.env.INCLUDE_VERSIONS !== "false") {
+  if (process.env.INCLUDE_VERSIONS !== "false") {
     plugins.push(starlightChangelogs());
   }
 
@@ -94,7 +96,7 @@ function plugins() {
 function sidebar() {
   const sidebar = [];
 
-  if (import.meta.env.INCLUDE_VERSIONS !== "false") {
+  if (process.env.INCLUDE_VERSIONS !== "false") {
     sidebar.push({
       label: "Version history",
       items: [
