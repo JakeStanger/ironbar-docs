@@ -13,6 +13,8 @@
 	"observability": {
 		"enabled": true
 	},
+	// required by `wrangler preview`. settings come from the top level.
+	"previews": {},
 	"routes": [
 		{
 			"pattern": "ironb.ar",
