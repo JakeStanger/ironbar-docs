@@ -81,6 +81,27 @@ function markdownComponentIntegration() {
   };
 }
 
+function sidebar() {
+  const sidebar = [];
+
+  if (import.meta.env.INCLUDE_VERSIONS !== "false") {
+    sidebar.push({
+      label: "Version history",
+      items: [
+        ...makeChangelogsSidebarLinks([
+          {
+            type: "recent",
+            base: "changelog",
+            count: 5,
+          },
+        ]),
+      ],
+    });
+  }
+
+  return sidebar;
+}
+
 export default defineConfig({
   site: "https://ironb.ar",
   integrations: [
@@ -107,20 +128,7 @@ export default defineConfig({
         Banner: "./src/overrides/Banner.astro",
         ThemeSelect: "./src/overrides/ThemeSelect.astro",
       },
-      sidebar: [
-        {
-          label: "Version history",
-          items: [
-            ...makeChangelogsSidebarLinks([
-              {
-                type: "recent",
-                base: "changelog",
-                count: 5,
-              },
-            ]),
-          ],
-        },
-      ],
+      sidebar: sidebar(),
       tableOfContents: { maxHeadingLevel: 4 },
       expressiveCode: {
         shiki: {

@@ -614,7 +614,11 @@ export const collections = {
     loader: protocolsLoader(),
     schema: protocolSupportSchema,
   }),
-  changelogs: defineCollection({
+};
+
+if(import.meta.env.INCLUDE_VERSIONS !== "false") {
+  // @ts-ignore
+  collections.changelogs = defineCollection({
     loader: changelogsLoader([
       {
         base: "changelog",
@@ -624,5 +628,5 @@ export const collections = {
         token: import.meta.env.GITHUB_TOKEN,
       },
     ]),
-  }),
-};
+  });
+}
