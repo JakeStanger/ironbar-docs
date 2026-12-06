@@ -81,6 +81,16 @@ function markdownComponentIntegration() {
   };
 }
 
+function plugins() {
+  const plugins = [];
+
+  if (import.meta.env.INCLUDE_VERSIONS !== "false") {
+    plugins.push(starlightChangelogs());
+  }
+
+  return plugins;
+}
+
 function sidebar() {
   const sidebar = [];
 
@@ -106,7 +116,7 @@ export default defineConfig({
   site: "https://ironb.ar",
   integrations: [
     starlight({
-      plugins: [starlightChangelogs()],
+      plugins: plugins(),
       routeMiddleware: "./src/routeMiddleware.ts",
       title: "Ironbar",
       description:
