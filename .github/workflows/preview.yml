@@ -65,8 +65,8 @@ env:
   IRONBAR_REF: ${{ inputs.ironbar-ref || (github.repository == 'JakeStanger/ironbar' && github.ref) || 'master' }}
   DOCS_REF: ${{ inputs.docs-ref || (github.repository == 'JakeStanger/ironbar-docs' && github.ref) || 'master' }}
 
-  # prefix PRs from main ironbar repo to avoid clashing.
-  PREVIEW_NAME: ${{ github.event.repository.name != 'ironbar-docs' && '' || 'docs-' }}pr-${{ inputs.pr-number || github.event.pull_request.number }}
+  # `docs-` prefix for this repo's PRs, none for ironbar's.
+  PREVIEW_NAME: ${{ github.event.repository.name == 'ironbar-docs' && 'docs-' || '' }}pr-${{ inputs.pr-number || github.event.pull_request.number }}
   # identifies the preview comment, so it can be updated
   COMMENT_MARKER: "<!-- ironbar-docs-preview -->"
 
