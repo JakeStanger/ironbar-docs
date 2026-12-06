@@ -57,7 +57,7 @@ on:
 
     secrets:
       CLOUDFLARE_API_TOKEN:
-        description: Used to deploy previews. Previews are skipped without it.
+        description: Used to deploy and remove previews. Not available to (and so skipped for) Dependabot runs.
         required: false
 
 env:
@@ -208,9 +208,12 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
 
-    # `build` is skipped when deploying another run's site
+    # `build` is skipped when deploying another run's site.
+    # Dependabot runs get no secrets, so cannot deploy.
     if: >-
-      !cancelled() && !failure() && (
+      !cancelled() && !failure()
+      && github.actor != 'dependabot[bot]'
+      && (
         (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
         || (inputs.site-run-id && !inputs.pr-closed)
       )
@@ -316,11 +319,15 @@ jobs:
   remove-preview:
     name: Remove preview
     runs-on: ubuntu-latest
+    # Dependabot runs get no secrets
     if: >-
-      (github.event_name == 'pull_request'
-        && github.event.action == 'closed'
-        && github.event.pull_request.head.repo.full_name == github.repository)
-      || inputs.pr-closed
+      github.actor != 'dependabot[bot]'
+      && (
+        (github.event_name == 'pull_request'
+          && github.event.action == 'closed'
+          && github.event.pull_request.head.repo.full_name == github.repository)
+        || inputs.pr-closed
+      )
 
     permissions:
       contents: read
