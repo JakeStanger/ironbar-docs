@@ -11,6 +11,10 @@ name: Preview site
 #
 # Pull requests from forks get no secrets, so ironbar deploys their preview afterwards
 # from a `workflow_run`, passing `site-run-id` to deploy that run's site artifact instead of building.
+#
+# The schema is only compiled for ironbar pull requests which change Rust or Cargo files
+# or docs pages, and for manual runs.
+# Otherwise the site fetches the published schema, as it does in production.
 
 on:
   workflow_dispatch:
@@ -67,9 +71,44 @@ env:
   COMMENT_MARKER: "<!-- ironbar-docs-preview -->"
 
 jobs:
+  changes:
+    name: Check for schema changes
+    if: >-
+      github.repository == 'JakeStanger/ironbar'
+      && github.event_name == 'pull_request'
+      && github.event.action != 'closed'
+      && !inputs.site-run-id
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.files.outputs.rust }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename')
+          if grep -qE '\.rs$|(^|/)Cargo\.(toml|lock)$|^\.cargo/|^docs/.*\.md$' <<< "$files"; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Rust, Cargo or docs changes, using the published schema"
+          fi
+
+
   schema:
     name: Generate schema
-    if: github.event.action != 'closed' && !inputs.site-run-id
+    needs: changes
+    # `changes` only runs for ironbar pull requests; if it fails, build to be safe
+    if: >-
+      !cancelled()
+      && github.event.action != 'closed'
+      && !inputs.site-run-id
+      && (github.event_name != 'pull_request'
+        || needs.changes.outputs.rust == 'true'
+        || needs.changes.result == 'failure')
     runs-on: ubuntu-latest
     container: ghcr.io/jakestanger/ironbar-build:master
     steps:
@@ -101,6 +140,12 @@ jobs:
     name: Build docs site
     runs-on: ubuntu-latest
     needs: schema
+    # `schema` is skipped when the published schema is used
+    if: >-
+      !cancelled()
+      && needs.schema.result != 'failure'
+      && github.event.action != 'closed'
+      && !inputs.site-run-id
     permissions:
       contents: read
 
@@ -119,6 +164,7 @@ jobs:
           path: site
 
       - uses: actions/download-artifact@v4
+        if: needs.schema.result == 'success'
         with:
           name: ironbar-schema
           path: schema
@@ -143,7 +189,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           IRONBAR_DOCS_DIR: ${{ github.workspace }}/ironbar/docs
-          IRONBAR_SCHEMA_FILE: ${{ github.workspace }}/schema/schema.json
+          # unset to fetch the published schema
+          IRONBAR_SCHEMA_FILE: ${{ needs.schema.result == 'success' && format('{0}/schema/schema.json', github.workspace) || '' }}
           INCLUDE_VERSIONS: ${{ github.event.repository.name == 'ironbar-docs' && 'true' || 'false' }}
 
       # the site is static, so this includes the generated `wrangler.json`.
