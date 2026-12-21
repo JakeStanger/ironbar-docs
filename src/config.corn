@@ -7,8 +7,7 @@
         owner = "JakeStanger"
         name = "ironbar"
         // the ref to fetch the master docs from.
-        // TODO: change to `master` once the Starlight docs are merged.
-        master_docs_ref = "docs/starlight"
+        master_docs_ref = "master"
         // the old GitHub wiki. links into it are rewritten to the matching page.
         wiki_url = "https://github.com/JakeStanger/ironbar/wiki"
     }
