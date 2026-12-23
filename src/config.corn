@@ -26,7 +26,7 @@
         // where the published JSON schemas are hosted
         schema_host = "https://f.ironb.ar"
         // compositor support for each Wayland protocol, from the wayland-protocols-table project
-        protocol_support = "https://raw.githubusercontent.com/AbsurdlySuspicious/wayland-protocols-table/refs/heads/master/generated/data_last.json"
+        protocol_support = "https://raw.githubusercontent.com/JakeStanger/wayland-protocols-table/refs/heads/master/generated/data_last.json"
     }
 
     // Fetching and loading the docs from the Ironbar repo

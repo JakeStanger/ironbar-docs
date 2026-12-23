@@ -172,7 +172,7 @@ export default defineConfig({
   },
 
   // the site has no use for sessions. without this, the adapter adds a `SESSION` KV binding
-  // with no namespace ID, which `wrangler preview` cannot provision.
+  // with no namespace ID, which the site would then need provisioned.
   session: false,
 
   adapter: cloudflare({
