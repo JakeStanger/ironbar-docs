@@ -193,12 +193,12 @@ jobs:
           IRONBAR_SCHEMA_FILE: ${{ needs.schema.result == 'success' && format('{0}/schema/schema.json', github.workspace) || '' }}
           INCLUDE_VERSIONS: ${{ github.event.repository.name == 'ironbar-docs' && 'true' || 'false' }}
 
-      # the site is static, so this includes the generated `wrangler.json`.
-      # `.assetsignore` stops that being served, so hidden files are needed.
+      # the site is static, so only the assets are needed to deploy it.
+      # hidden files are needed for `.assetsignore`, and as the output is in a hidden directory.
       - uses: actions/upload-artifact@v4
         with:
           name: site
-          path: site/dist/client
+          path: site/.cloudflare/output/v1/workers/default/assets
           include-hidden-files: true
           retention-days: 1
 
@@ -234,7 +234,7 @@ jobs:
       PR_NUMBER: ${{ inputs.pr-number || github.event.pull_request.number }}
 
     steps:
-      # the docs repo's lockfile pins the wrangler version
+      # the docs repo's lockfile pins the cf version
       - uses: actions/checkout@v4
         with:
           repository: JakeStanger/ironbar-docs
@@ -262,36 +262,22 @@ jobs:
           run-id: ${{ inputs.site-run-id || github.run_id }}
           github-token: ${{ github.token }}
 
-      # the artifact's `wrangler.json` may come from a fork, so build an
-      # assets-only config from this checkout's `wrangler.jsonc` instead
-      - name: Write wrangler config
-        working-directory: site
-        run: |
-          rm -f dist/client/wrangler.json
-          node -e '
-            const { main, ...config } = require("wrangler").experimental_readRawConfig({ config: "wrangler.jsonc" }).rawConfig;
-            const { binding, ...assets } = config.assets;
-            config.assets = { ...assets, directory: "dist/client" };
-            require("node:fs").writeFileSync("preview.wrangler.json", JSON.stringify(config));
-          '
-
+      # the artifact may come from a fork, so only its static files are used.
+      # settings come from this checkout's `cloudflare.config.ts`.
       - name: Deploy preview
         id: deploy
         working-directory: site
-        env:
-          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
         run: |
-          pnpm exec wrangler preview \
-            --config preview.wrangler.json \
-            --name "$PREVIEW_NAME"
+          result=$(pnpm exec cf previews deploy dist/client --preview-name "$PREVIEW_NAME")
+          echo "$result"
 
           # prefer the ironb.ar URL over workers.dev
           url=$(jq -r '
-            select(.type == "preview") | (.preview_urls // []) as $urls
+            (.preview_urls // []) as $urls
             | ([$urls[] | select(test("^https://[^/]+\\.ironb\\.ar(/|$)"))][0] // $urls[0]) // empty
-          ' "$WRANGLER_OUTPUT_FILE_PATH")
+          ' <<< "$result")
           if [ -z "$url" ]; then
-            echo "::error::wrangler did not report a preview URL"
+            echo "::error::cf did not report a preview URL"
             exit 1
           fi
 
@@ -344,7 +330,7 @@ jobs:
       PR_NUMBER: ${{ inputs.pr-number || github.event.pull_request.number }}
 
     steps:
-      # only needed for wrangler. a merged pull request's ref may no longer exist.
+      # only needed for cf. a merged pull request's ref may no longer exist.
       - uses: actions/checkout@v4
         with:
           repository: JakeStanger/ironbar-docs
@@ -369,9 +355,9 @@ jobs:
         working-directory: site
         run: |
           # there is nothing to delete if the preview was never deployed
-          if ! output=$(pnpm exec wrangler preview delete --name "$PREVIEW_NAME" --worker-name ironbar-docs --skip-confirmation 2>&1); then
+          if ! output=$(pnpm exec cf previews delete "$PREVIEW_NAME" --worker ironbar-docs --force 2>&1); then
             echo "$output"
-            if grep -q "not found" <<< "$output"; then
+            if grep -qE '"status": ?404' <<< "$output"; then
               echo "::notice::Preview $PREVIEW_NAME does not exist"
             else
               exit 1
